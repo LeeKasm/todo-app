@@ -1,4 +1,4 @@
-"""Generate the app's own green checklist logo (PNG + ICO)."""
+"""Generate the app's own green checklist logo (PNG + ICO + ICNS)."""
 from pathlib import Path
 from PIL import Image, ImageDraw
 
@@ -53,6 +53,7 @@ def main():
     logo.resize((256, 256), Image.Resampling.LANCZOS).save(
         OUT / "icon.ico", sizes=ico_sizes
     )
+    logo.save(OUT / "icon.icns", format="ICNS")
     print("generated:", ", ".join(p.name for p in sorted(OUT.glob("icon*")) + sorted(OUT.glob("tray*"))))
 
 

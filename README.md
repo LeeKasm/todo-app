@@ -4,7 +4,10 @@
 
 ## 快速使用
 
-1. **启动**：双击 `dist\待办任务-win32-x64\待办任务.exe`（便携版，无需安装，整个文件夹可复制到任意位置）。
+1. **启动**：从 [Releases](https://github.com/LeeKasm/todo-app/releases) 下载对应系统的安装包，解压后直接运行（便携版，无需安装，整个文件夹可复制到任意位置）：
+   - Windows：`todo-task-desk-v<版本>-win32-x64.zip` / `win32-arm64.zip` → 运行 `待办任务.exe`
+   - macOS：`todo-task-desk-v<版本>-darwin-x64.zip` / `darwin-arm64.zip` → 把 `待办任务.app` 拖入「应用程序」（未签名，首次打开需右键 →「打开」）
+   - Ubuntu / Linux：`todo-task-desk-v<版本>-linux-x64.tar.gz` / `linux-arm64.tar.gz` → 解压后运行 `./待办任务`（GNOME 桌面若托盘图标不显示，需安装 `libayatana-appindicator3-1` 及 AppIndicator 扩展）
 2. **添加待办**：在顶部输入框输入内容，按 `Enter` 或点击蓝色 `+`，新事项排在最前。
 3. **标记完成**：点击条目左侧圆圈即可勾选完成（文字置灰加删除线），再点一次取消完成。
 4. **修改内容**：双击待办文字进入行内编辑，`Enter` 保存、`Esc` 取消。
@@ -29,9 +32,10 @@
 ## 开发与构建
 
 ```bash
-npm ci            # 安装依赖
-npm run start     # 开发模式运行
-npm run pack      # 打包 Windows x64 便携版到 dist/
+npm ci                                  # 安装依赖
+npm run start                           # 开发模式运行
+npm run pack                            # 打包 Windows x64 便携版到 dist/todo-task-desk-win32-x64
+npm run pack:target -- darwin arm64     # 打包指定平台与架构（win32/darwin/linux × x64/arm64）
 ```
 
 首次安装如网络较慢，可使用国内镜像：
@@ -42,4 +46,12 @@ ELECTRON_MIRROR=https://npmmirror.com/mirrors/electron/ npm ci
 
 ## 自动发布到 Release
 
-推送到 `main` 分支即自动发布：CI 按已有 `v*` 标签递增补丁版本号（无标签时从 `v1.0.0` 开始）、自动打标签并同步 `package.json` 版本，在 Windows 环境打包并上传 `todo-task-desk-v<版本>-win32-x64.zip` 到对应 Release。也可以推送指定 `v*` 标签（如 `git tag v1.0.1 && git push origin v1.0.1`），或在 GitHub 仓库 **Actions → Release → Run workflow** 手动指定版本号触发。
+推送到 `main` 分支即自动发布：CI 按已有 `v*` 标签递增补丁版本号（无标签时从 `v1.0.0` 开始）、自动打标签并同步 `package.json` 版本，然后并行在 Windows / macOS / Ubuntu 构建机打包 6 个目标并上传到同一个 Release：
+
+| 平台 | 架构 | 产物 |
+|---|---|---|
+| Windows | x64 / arm64 | `todo-task-desk-v<版本>-win32-<架构>.zip` |
+| macOS | x64 (Intel) / arm64 (Apple Silicon) | `todo-task-desk-v<版本>-darwin-<架构>.zip` |
+| Ubuntu / Linux | x64 / arm64 | `todo-task-desk-v<版本>-linux-<架构>.tar.gz` |
+
+也可以推送指定 `v*` 标签（如 `git tag v1.0.1 && git push origin v1.0.1`），或在 GitHub 仓库 **Actions → Release → Run workflow** 手动指定版本号触发。

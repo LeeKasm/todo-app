@@ -17,8 +17,11 @@ permissions:
   contents: write
 
 jobs:
-  build-and-release:
-    runs-on: windows-latest
+  prepare:
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.ver.outputs.TAG }}
+      version: ${{ steps.ver.outputs.VERSION }}
     steps:
       - name: 检出代码
         uses: actions/checkout@v4
@@ -33,53 +36,131 @@ jobs:
 
       - name: 计算版本号与标签
         id: ver
-        shell: pwsh
+        shell: bash
         env:
           INPUT_VERSION: ${{ inputs.version }}
         run: |
-          $tag = ''
-          if ($env:GITHUB_EVENT_NAME -eq 'workflow_dispatch' -and $env:INPUT_VERSION) {
-            $tag = $env:INPUT_VERSION
-          } elseif ($env:GITHUB_REF_TYPE -eq 'tag') {
-            $tag = $env:GITHUB_REF_NAME
-          } else {
-            $latest = git tag --list 'v*' --sort=-v:refname | Select-Object -First 1
-            if (-not $latest) {
-              $tag = 'v1.0.0'
-            } else {
-              $v = $latest -replace '^v', ''
-              $parts = $v.Split('.')
-              $patch = [int]$parts[2] + 1
-              $tag = "v$($parts[0]).$($parts[1]).$patch"
-            }
+          if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ] && [ -n "$INPUT_VERSION" ]; then
+            TAG="$INPUT_VERSION"
+          elif [ "$GITHUB_REF_TYPE" = "tag" ]; then
+            TAG="$GITHUB_REF_NAME"
+          else
+            LATEST=$(git tag --list 'v*' --sort=-v:refname | head -n 1)
+            if [ -z "$LATEST" ]; then
+              TAG="v1.0.0"
+            else
+              VER="${LATEST#v}"
+              IFS='.' read -r MAJOR MINOR PATCH <<< "$VER"
+              TAG="v${MAJOR}.${MINOR}.$((PATCH + 1))"
+            fi
             git config user.name 'github-actions[bot]'
             git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-            git tag $tag
-            git push origin $tag
-          }
-          $ver = $tag -replace '^v', ''
-          npm version $ver --no-git-tag-version --allow-same-version
-          "TAG=$tag" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+            git tag "$TAG"
+            git push origin "$TAG"
+          fi
+          VERSION="${TAG#v}"
+          echo "TAG=$TAG" >> "$GITHUB_OUTPUT"
+          echo "VERSION=$VERSION" >> "$GITHUB_OUTPUT"
 
-      - name: 安装依赖
-        run: npm ci
-
-      - name: 打包 Windows x64 便携版
-        run: npm run pack
-
-      - name: 压缩为发布包
-        shell: pwsh
-        run: |
-          $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
-          $appDir = Get-ChildItem -Path dist -Directory | Select-Object -First 1
-          $zipName = "todo-task-desk-v$version-win32-x64.zip"
-          Compress-Archive -Path (Join-Path $appDir.FullName '*') -DestinationPath $zipName
-          Write-Host "Created $zipName"
-
-      - name: 发布到 GitHub Release
+      - name: 创建 Release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.ver.outputs.TAG }}
           name: 待办任务 ${{ steps.ver.outputs.TAG }}
-          files: todo-task-desk-*.zip
           generate_release_notes: true
+
+  build:
+    needs: prepare
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            platform: win32
+            arch: x64
+            archive: zip
+          - os: windows-latest
+            platform: win32
+            arch: arm64
+            archive: zip
+          - os: macos-latest
+            platform: darwin
+            arch: x64
+            archive: zip
+          - os: macos-latest
+            platform: darwin
+            arch: arm64
+            archive: zip
+          - os: ubuntu-latest
+            platform: linux
+            arch: x64
+            archive: tar.gz
+          - os: ubuntu-latest
+            platform: linux
+            arch: arm64
+            archive: tar.gz
+    runs-on: ${{ matrix.os }}
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 配置 Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: 安装依赖
+        run: npm ci
+
+      - name: 同步版本号
+        shell: bash
+        run: npm version ${{ needs.prepare.outputs.version }} --no-git-tag-version --allow-same-version
+
+      - name: 打包 ${{ matrix.platform }}-${{ matrix.arch }}
+        run: node scripts/pack.js ${{ matrix.platform }} ${{ matrix.arch }}
+
+      - name: 压缩 Windows 发布包
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+          PLATFORM: ${{ matrix.platform }}
+          ARCH: ${{ matrix.arch }}
+        run: |
+          $appDir = "dist/todo-task-desk-$env:PLATFORM-$env:ARCH"
+          $zipName = "todo-task-desk-v$env:VERSION-$env:PLATFORM-$env:ARCH.zip"
+          Compress-Archive -Path (Join-Path $appDir '*') -DestinationPath $zipName
+          Write-Host "Created $zipName"
+
+      - name: 压缩 macOS 发布包
+        if: runner.os == 'macOS'
+        shell: bash
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+          PLATFORM: ${{ matrix.platform }}
+          ARCH: ${{ matrix.arch }}
+        run: |
+          APP="dist/todo-task-desk-${PLATFORM}-${ARCH}/待办任务.app"
+          ZIP="todo-task-desk-v${VERSION}-${PLATFORM}-${ARCH}.zip"
+          ditto -c -k --sequesterRsrc --keepParent "$APP" "$ZIP"
+          echo "Created $ZIP"
+
+      - name: 压缩 Linux 发布包
+        if: runner.os == 'Linux'
+        shell: bash
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+          PLATFORM: ${{ matrix.platform }}
+          ARCH: ${{ matrix.arch }}
+        run: |
+          APP_DIR="dist/todo-task-desk-${PLATFORM}-${ARCH}"
+          TGZ="todo-task-desk-v${VERSION}-${PLATFORM}-${ARCH}.tar.gz"
+          tar -czf "$TGZ" -C "$APP_DIR" .
+          echo "Created $TGZ"
+
+      - name: 上传到 Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ needs.prepare.outputs.tag }}
+          files: todo-task-desk-v${{ needs.prepare.outputs.version }}-${{ matrix.platform }}-${{ matrix.arch }}.${{ matrix.archive }}
