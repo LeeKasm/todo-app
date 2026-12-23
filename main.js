@@ -155,6 +155,24 @@ function createWindow() {
 
   // Keep the document title out of the native window, including on reload.
   win.on('page-title-updated', event => event.preventDefault());
+  if (process.platform === 'win32') {
+    // WM_NCACTIVATE can paint a native caption behind transparent corners.
+    // Refresh the window style after Windows finishes drawing it.
+    const panel = win;
+    let pending = false;
+    panel.hookWindowMessage(0x0086, () => {
+      if (pending) return;
+      pending = true;
+      setImmediate(() => {
+        if (!panel.isDestroyed() && panel.isVisible()) {
+          const minimizable = panel.isMinimizable();
+          panel.setMinimizable(!minimizable);
+          panel.setMinimizable(minimizable);
+        }
+        pending = false;
+      });
+    });
+  }
   win.loadFile(path.join(__dirname, 'renderer', 'index.html'));
   win.once('ready-to-show', () => {
     applyWindowSettings();
