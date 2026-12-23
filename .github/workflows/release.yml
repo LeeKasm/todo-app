@@ -77,26 +77,32 @@ jobs:
         include:
           - os: windows-latest
             platform: win32
+            label: windows
             arch: x64
             archive: zip
           - os: windows-latest
             platform: win32
+            label: windows
             arch: arm64
             archive: zip
           - os: macos-latest
             platform: darwin
+            label: macos
             arch: x64
             archive: zip
           - os: macos-latest
             platform: darwin
+            label: macos
             arch: arm64
             archive: zip
           - os: ubuntu-latest
             platform: linux
+            label: linux
             arch: x64
             archive: tar.gz
           - os: ubuntu-latest
             platform: linux
+            label: linux
             arch: arm64
             archive: tar.gz
     runs-on: ${{ matrix.os }}
@@ -117,7 +123,7 @@ jobs:
         shell: bash
         run: npm version ${{ needs.prepare.outputs.version }} --no-git-tag-version --allow-same-version
 
-      - name: 打包 ${{ matrix.platform }}-${{ matrix.arch }}
+      - name: 打包 ${{ matrix.label }}-${{ matrix.arch }}
         run: node scripts/pack.js ${{ matrix.platform }} ${{ matrix.arch }}
 
       - name: 压缩 Windows 发布包
@@ -125,11 +131,11 @@ jobs:
         shell: pwsh
         env:
           VERSION: ${{ needs.prepare.outputs.version }}
-          PLATFORM: ${{ matrix.platform }}
+          LABEL: ${{ matrix.label }}
           ARCH: ${{ matrix.arch }}
         run: |
-          $appDir = "dist/todo-task-desk-$env:PLATFORM-$env:ARCH"
-          $zipName = "todo-task-desk-v$env:VERSION-$env:PLATFORM-$env:ARCH.zip"
+          $appDir = "dist/todo-task-desk-$env:LABEL-$env:ARCH"
+          $zipName = "todo-task-desk-v$env:VERSION-$env:LABEL-$env:ARCH.zip"
           Compress-Archive -Path (Join-Path $appDir '*') -DestinationPath $zipName
           Write-Host "Created $zipName"
 
@@ -138,11 +144,11 @@ jobs:
         shell: bash
         env:
           VERSION: ${{ needs.prepare.outputs.version }}
-          PLATFORM: ${{ matrix.platform }}
+          LABEL: ${{ matrix.label }}
           ARCH: ${{ matrix.arch }}
         run: |
-          APP="dist/todo-task-desk-${PLATFORM}-${ARCH}/待办任务.app"
-          ZIP="todo-task-desk-v${VERSION}-${PLATFORM}-${ARCH}.zip"
+          APP="dist/todo-task-desk-${LABEL}-${ARCH}/待办任务.app"
+          ZIP="todo-task-desk-v${VERSION}-${LABEL}-${ARCH}.zip"
           ditto -c -k --sequesterRsrc --keepParent "$APP" "$ZIP"
           echo "Created $ZIP"
 
@@ -151,11 +157,11 @@ jobs:
         shell: bash
         env:
           VERSION: ${{ needs.prepare.outputs.version }}
-          PLATFORM: ${{ matrix.platform }}
+          LABEL: ${{ matrix.label }}
           ARCH: ${{ matrix.arch }}
         run: |
-          APP_DIR="dist/todo-task-desk-${PLATFORM}-${ARCH}"
-          TGZ="todo-task-desk-v${VERSION}-${PLATFORM}-${ARCH}.tar.gz"
+          APP_DIR="dist/todo-task-desk-${LABEL}-${ARCH}"
+          TGZ="todo-task-desk-v${VERSION}-${LABEL}-${ARCH}.tar.gz"
           tar -czf "$TGZ" -C "$APP_DIR" .
           echo "Created $TGZ"
 
@@ -163,4 +169,4 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ needs.prepare.outputs.tag }}
-          files: todo-task-desk-v${{ needs.prepare.outputs.version }}-${{ matrix.platform }}-${{ matrix.arch }}.${{ matrix.archive }}
+          files: todo-task-desk-v${{ needs.prepare.outputs.version }}-${{ matrix.label }}-${{ matrix.arch }}.${{ matrix.archive }}

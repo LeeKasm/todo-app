@@ -5,15 +5,15 @@
 ## 快速使用
 
 1. **启动**：从 [Releases](https://github.com/LeeKasm/todo-app/releases) 下载对应系统的安装包，解压后直接运行（便携版，无需安装，整个文件夹可复制到任意位置）：
-   - Windows：`todo-task-desk-v<版本>-win32-x64.zip` / `win32-arm64.zip` → 运行 `待办任务.exe`
-   - macOS：`todo-task-desk-v<版本>-darwin-x64.zip` / `darwin-arm64.zip` → 把 `待办任务.app` 拖入「应用程序」（未签名，首次打开需右键 →「打开」）
+   - Windows：`todo-task-desk-v<版本>-windows-x64.zip` / `windows-arm64.zip` → 运行 `待办任务.exe`
+   - macOS：`todo-task-desk-v<版本>-macos-x64.zip` / `macos-arm64.zip` → 把 `待办任务.app` 拖入「应用程序」（未签名，首次打开需右键 →「打开」）
    - Ubuntu / Linux：`todo-task-desk-v<版本>-linux-x64.tar.gz` / `linux-arm64.tar.gz` → 解压后运行 `./待办任务`（GNOME 桌面若托盘图标不显示，需安装 `libayatana-appindicator3-1` 及 AppIndicator 扩展）
 2. **添加待办**：在顶部输入框输入内容，按 `Enter` 或点击蓝色 `+`，新事项排在最前。
 3. **标记完成**：点击条目左侧圆圈即可勾选完成（文字置灰加删除线），再点一次取消完成。
 4. **修改内容**：双击待办文字进入行内编辑，`Enter` 保存、`Esc` 取消。
 5. **调整顺序**：按住任意条目上下拖动，出现蓝色插入线后松开即完成重排。
 6. **删除与找回**：点击条目右侧垃圾桶移入回收站（可点「撤销」立即恢复）；右上角回收站图标中可恢复、彻底删除或清空，条目显示剩余保留天数，超过 7 天自动清除。
-7. **锁定与外观**：左上角锁图标锁定后禁止拖动和调整大小；齿轮图标打开外观设置，可调节透明度、显示/隐藏标题栏、开机自启、窗口置顶。隐藏标题栏后，右下角 LOGO 旁会出现小齿轮，可从托盘或此处重新打开设置。
+7. **锁定与外观**：左上角锁图标锁定后禁止拖动和调整大小；齿轮图标打开外观设置，可调节透明度、显示/隐藏标题栏、开机自启、窗口置顶；按 `Esc` 可快速切换标题栏显示/隐藏。隐藏标题栏后，右下角 LOGO 旁会出现小齿轮，可从托盘或此处重新打开设置。
 8. **托盘操作**：右下角托盘绿色 LOGO 单击可显示/隐藏面板；右键菜单提供「显示/隐藏窗口」「外观设置」「面板归位」「退出程序」。
    - 面板右上角红色 `×` **只是隐藏到托盘**，程序仍在后台运行；
    - 真正关闭程序请右键托盘图标 →「退出程序」。
@@ -34,7 +34,7 @@
 ```bash
 npm ci                                  # 安装依赖
 npm run start                           # 开发模式运行
-npm run pack                            # 打包 Windows x64 便携版到 dist/todo-task-desk-win32-x64
+npm run pack                            # 打包 Windows x64 便携版到 dist/todo-task-desk-windows-x64
 npm run pack:target -- darwin arm64     # 打包指定平台与架构（win32/darwin/linux × x64/arm64）
 ```
 
@@ -50,8 +50,8 @@ ELECTRON_MIRROR=https://npmmirror.com/mirrors/electron/ npm ci
 
 | 平台 | 架构 | 产物 |
 |---|---|---|
-| Windows | x64 / arm64 | `todo-task-desk-v<版本>-win32-<架构>.zip` |
-| macOS | x64 (Intel) / arm64 (Apple Silicon) | `todo-task-desk-v<版本>-darwin-<架构>.zip` |
+| Windows | x64 / arm64 | `todo-task-desk-v<版本>-windows-<架构>.zip` |
+| macOS | x64 (Intel) / arm64 (Apple Silicon) | `todo-task-desk-v<版本>-macos-<架构>.zip` |
 | Ubuntu / Linux | x64 / arm64 | `todo-task-desk-v<版本>-linux-<架构>.tar.gz` |
 
 也可以推送指定 `v*` 标签（如 `git tag v1.0.1 && git push origin v1.0.1`），或在 GitHub 仓库 **Actions → Release → Run workflow** 手动指定版本号触发。

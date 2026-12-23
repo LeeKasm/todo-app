@@ -1,6 +1,6 @@
 /**
  * 跨平台打包脚本：node scripts/pack.js <platform> <arch>
- * 支持 win32 / darwin / linux × x64 / arm64，产物统一输出到 dist/todo-task-desk-<platform>-<arch>
+ * 支持 win32 / darwin / linux × x64 / arm64，产物统一输出到 dist/todo-task-desk-<系统名>-<arch>
  */
 const fs = require('fs');
 const path = require('path');
@@ -16,6 +16,12 @@ const ICONS = {
   win32: 'assets/icon.ico',
   darwin: 'assets/icon.icns',
   linux: 'assets/icon.png',
+};
+
+const OS_NAMES = {
+  win32: 'windows',
+  darwin: 'macos',
+  linux: 'linux',
 };
 
 const IGNORE = [
@@ -49,7 +55,7 @@ async function main() {
     ignore: IGNORE,
   });
 
-  const target = path.join(out, `todo-task-desk-${platform}-${arch}`);
+  const target = path.join(out, `todo-task-desk-${OS_NAMES[platform]}-${arch}`);
   const produced = results[0];
   if (produced && path.resolve(produced) !== path.resolve(target)) {
     if (fs.existsSync(target)) fs.rmSync(target, { recursive: true, force: true });
