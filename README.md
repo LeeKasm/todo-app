@@ -42,4 +42,4 @@ ELECTRON_MIRROR=https://npmmirror.com/mirrors/electron/ npm ci
 
 ## 自动发布到 Release
 
-推送 `v*` 标签（如 `git tag v1.0.1 && git push origin v1.0.1`），或在 GitHub 仓库 **Actions → Release → Run workflow** 手动指定版本号，CI 会自动同步 `package.json` 版本、在 Windows 环境打包并上传 `todo-task-desk-v<版本>-win32-x64.zip` 到对应 Release。
+推送到 `main` 分支即自动发布：CI 按已有 `v*` 标签递增补丁版本号（无标签时从 `v1.0.0` 开始）、自动打标签并同步 `package.json` 版本，在 Windows 环境打包并上传 `todo-task-desk-v<版本>-win32-x64.zip` 到对应 Release。也可以推送指定 `v*` 标签（如 `git tag v1.0.1 && git push origin v1.0.1`），或在 GitHub 仓库 **Actions → Release → Run workflow** 手动指定版本号触发。

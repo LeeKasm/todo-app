@@ -2,14 +2,16 @@ name: Release
 
 on:
   push:
+    branches:
+      - main
     tags:
       - 'v*'
   workflow_dispatch:
     inputs:
       version:
-        description: '发布版本号，例如 v1.0.1'
-        required: true
-        default: 'v1.0.1'
+        description: '发布版本号，例如 v1.0.1（留空则自动递增）'
+        required: false
+        default: ''
 
 permissions:
   contents: write
@@ -17,11 +19,11 @@ permissions:
 jobs:
   build-and-release:
     runs-on: windows-latest
-    env:
-      RELEASE_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.version || github.ref_name }}
     steps:
       - name: 检出代码
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: 配置 Node.js
         uses: actions/setup-node@v4
@@ -29,11 +31,35 @@ jobs:
           node-version: 22
           cache: npm
 
-      - name: 同步 package.json 版本号
+      - name: 计算版本号与标签
+        id: ver
         shell: pwsh
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
         run: |
-          $ver = $env:RELEASE_TAG -replace '^v', ''
+          $tag = ''
+          if ($env:GITHUB_EVENT_NAME -eq 'workflow_dispatch' -and $env:INPUT_VERSION) {
+            $tag = $env:INPUT_VERSION
+          } elseif ($env:GITHUB_REF_TYPE -eq 'tag') {
+            $tag = $env:GITHUB_REF_NAME
+          } else {
+            $latest = git tag --list 'v*' --sort=-v:refname | Select-Object -First 1
+            if (-not $latest) {
+              $tag = 'v1.0.0'
+            } else {
+              $v = $latest -replace '^v', ''
+              $parts = $v.Split('.')
+              $patch = [int]$parts[2] + 1
+              $tag = "v$($parts[0]).$($parts[1]).$patch"
+            }
+            git config user.name 'github-actions[bot]'
+            git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+            git tag $tag
+            git push origin $tag
+          }
+          $ver = $tag -replace '^v', ''
           npm version $ver --no-git-tag-version --allow-same-version
+          "TAG=$tag" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
 
       - name: 安装依赖
         run: npm ci
@@ -53,7 +79,7 @@ jobs:
       - name: 发布到 GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ env.RELEASE_TAG }}
-          name: 待办任务 ${{ env.RELEASE_TAG }}
+          tag_name: ${{ steps.ver.outputs.TAG }}
+          name: 待办任务 ${{ steps.ver.outputs.TAG }}
           files: todo-task-desk-*.zip
           generate_release_notes: true
