@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; script-src 'self'" />
+  <title>待办任务</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div class="shell" id="shell">
+    <div class="drag-strip" id="dragStrip"></div>
+    <div class="panel">
+      <header class="titlebar" id="titlebar">
+        <div class="toolbar-left">
+          <button class="icon-btn" id="lockBtn" data-tip="锁定窗口" aria-label="锁定窗口">
+            <svg class="icon-lock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="5" y="10.5" width="14" height="10" rx="2.2"/>
+              <path d="M8 10.5V7.4a4 4 0 0 1 8 0v3.1"/>
+            </svg>
+            <svg class="icon-unlock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="5" y="10.5" width="14" height="10" rx="2.2"/>
+              <path d="M8 10.5V7.4a4 4 0 0 1 7.6-1.7"/>
+            </svg>
+          </button>
+          <button class="icon-btn" id="settingsBtn" data-tip="外观设置" aria-label="外观设置">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="3.1"/>
+              <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.6a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
+            </svg>
+          </button>
+          <button class="icon-btn close-btn" id="closeBtn" data-tip="隐藏到托盘" aria-label="隐藏到托盘">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round">
+              <path d="M6 6l12 12M18 6L6 18"/>
+            </svg>
+          </button>
+        </div>
+        <div class="toolbar-right">
+          <button class="icon-btn recycle-btn" id="recycleBtn" data-tip="回收站" aria-label="回收站">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M4 7h16M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/>
+              <path d="M6.5 7l.8 12a1.6 1.6 0 0 0 1.6 1.5h6.2a1.6 1.6 0 0 0 1.6-1.5l.8-12"/>
+              <path d="M10 11v6M14 11v6"/>
+            </svg>
+            <span class="recycle-badge" id="recycleBadge" hidden>0</span>
+          </button>
+        </div>
+      </header>
+
+      <div class="input-row">
+        <input id="todoInput" type="text" placeholder="输入待办事项，回车添加..." autocomplete="off" spellcheck="false" />
+        <button id="addBtn" class="add-btn" title="添加待办" aria-label="添加待办">+</button>
+      </div>
+
+      <div class="todo-list" id="todoList"></div>
+
+      <footer class="footer">
+        <span class="stats" id="stats"></span>
+        <div class="footer-right">
+          <button class="icon-btn footer-settings-btn" id="footerSettingsBtn" data-tip="外观设置" aria-label="外观设置">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="3.1"/>
+              <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.6a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
+            </svg>
+          </button>
+          <div class="brand" title="待办任务 · 我的桌面待办">
+            <img src="../assets/icon.png" alt="待办任务 LOGO" draggable="false" />
+            <span>待办任务</span>
+          </div>
+        </div>
+      </footer>
+    </div>
+
+    <!-- 外观设置弹层 -->
+    <div class="popup settings-popup" id="settingsPopup" hidden>
+      <div class="popup-title">外观设置</div>
+      <div class="setting-row">
+        <label for="transparencyRange">透明度：</label>
+        <input type="range" id="transparencyRange" min="0" max="100" step="1" value="50" />
+        <span class="value-label" id="transparencyValue">50%</span>
+      </div>
+      <label class="check-setting"><input type="checkbox" id="showTitleBarCheck" checked /><span>显示标题栏</span></label>
+      <label class="check-setting"><input type="checkbox" id="openAtLoginCheck" /><span>开机自启</span></label>
+      <label class="check-setting"><input type="checkbox" id="alwaysOnTopCheck" checked /><span>窗口置顶</span></label>
+      <div class="popup-hint">提示：拖动标题栏可移动窗口</div>
+    </div>
+
+    <!-- 回收站弹层 -->
+    <div class="popup recycle-popup" id="recyclePopup" hidden>
+      <div class="popup-header">
+        <div class="popup-title">回收站 <span class="popup-count" id="recycleCount">0</span></div>
+        <button class="text-btn" id="emptyRecycleBtn">清空</button>
+      </div>
+      <div class="popup-hint">删除的待办保留 7 天，到期自动清空</div>
+      <div class="recycle-list" id="recycleList"></div>
+    </div>
+
+    <div class="toast" id="toast"></div>
+  </div>
+  <script src="app.js"></script>
+</body>
+</html>
