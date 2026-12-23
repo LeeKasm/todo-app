@@ -123,7 +123,7 @@ function applyWindowSettings() {
   if (!win) return;
   win.setOpacity(opacityFromTransparency(state.settings.transparency));
   win.setAlwaysOnTop(!!state.settings.alwaysOnTop, 'floating');
-  win.setResizable(!state.locked);
+  if (win.isResizable() !== !state.locked) win.setResizable(!state.locked);
 }
 
 function createWindow() {
@@ -136,6 +136,9 @@ function createWindow() {
     minWidth: 316,
     minHeight: 300,
     frame: false,
+    thickFrame: false,
+    hasShadow: false,
+    title: ' ',
     transparent: true,
     resizable: !state.locked,
     alwaysOnTop: !!state.settings.alwaysOnTop,
@@ -150,11 +153,9 @@ function createWindow() {
     },
   });
 
+  // Keep the document title out of the native window, including on reload.
+  win.on('page-title-updated', event => event.preventDefault());
   win.loadFile(path.join(__dirname, 'renderer', 'index.html'));
-  // Windows 会为无框窗口绘制原生标题文字，置为空格避免折叠标题栏后残留标题
-  win.webContents.on('did-finish-load', () => {
-    if (win && !win.isDestroyed()) win.setTitle(' ');
-  });
   win.once('ready-to-show', () => {
     applyWindowSettings();
     win.show();
