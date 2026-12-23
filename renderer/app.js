@@ -399,10 +399,24 @@
     persist();
   });
 
+  function toggleTitleBar() {
+    state.settings.showTitleBar = !state.settings.showTitleBar;
+    renderSettings();
+    persist();
+    showToast(state.settings.showTitleBar ? '已显示标题栏' : '已隐藏标题栏');
+  }
+
   $('showTitleBarCheck').addEventListener('change', (e) => {
     state.settings.showTitleBar = e.target.checked;
     document.body.classList.toggle('hide-titlebar', !e.target.checked);
     persist();
+  });
+
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape' || editingId) return;
+    e.preventDefault();
+    closePopups();
+    toggleTitleBar();
   });
 
   $('alwaysOnTopCheck').addEventListener('change', (e) => {

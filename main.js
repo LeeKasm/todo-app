@@ -96,14 +96,17 @@ function defaultBounds() {
 }
 
 function getWindowBounds() {
-  const area = screen.getPrimaryDisplay().workArea;
+  const displays = screen.getAllDisplays();
   const b = state.bounds;
   const fits = b &&
-    b.x >= area.x && b.y >= area.y &&
-    b.x + b.width <= area.x + area.width &&
-    b.y + b.height <= area.y + area.height &&
-    b.width >= 300 && b.width <= 600 &&
-    b.height >= 300 && b.height <= 900;
+    b.width >= 300 && b.width <= 1200 &&
+    b.height >= 300 && b.height <= 1200 &&
+    displays.some((d) => {
+      const area = d.workArea;
+      return b.x >= area.x && b.y >= area.y &&
+        b.x + b.width <= area.x + area.width &&
+        b.y + b.height <= area.y + area.height;
+    });
   return fits ? b : defaultBounds();
 }
 

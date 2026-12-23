@@ -29,13 +29,6 @@
               <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.6a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
             </svg>
           </button>
-          <button class="icon-btn close-btn" id="closeBtn" data-tip="隐藏到托盘" aria-label="隐藏到托盘">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round">
-              <path d="M6 6l12 12M18 6L6 18"/>
-            </svg>
-          </button>
-        </div>
-        <div class="toolbar-right">
           <button class="icon-btn recycle-btn" id="recycleBtn" data-tip="回收站" aria-label="回收站">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
               <path d="M4 7h16M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/>
@@ -43,6 +36,13 @@
               <path d="M10 11v6M14 11v6"/>
             </svg>
             <span class="recycle-badge" id="recycleBadge" hidden>0</span>
+          </button>
+        </div>
+        <div class="toolbar-right">
+          <button class="icon-btn close-btn" id="closeBtn" data-tip="隐藏到托盘" aria-label="隐藏到托盘">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round">
+              <path d="M6 6l12 12M18 6L6 18"/>
+            </svg>
           </button>
         </div>
       </header>
@@ -79,7 +79,7 @@
         <input type="range" id="transparencyRange" min="0" max="100" step="1" value="50" />
         <span class="value-label" id="transparencyValue">50%</span>
       </div>
-      <label class="check-setting"><input type="checkbox" id="showTitleBarCheck" checked /><span>显示标题栏</span></label>
+      <label class="check-setting"><input type="checkbox" id="showTitleBarCheck" checked /><span>显示标题栏（Esc 切换）</span></label>
       <label class="check-setting"><input type="checkbox" id="openAtLoginCheck" /><span>开机自启</span></label>
       <label class="check-setting"><input type="checkbox" id="alwaysOnTopCheck" checked /><span>窗口置顶</span></label>
       <div class="popup-hint">提示：拖动标题栏可移动窗口</div>
