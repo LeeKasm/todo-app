@@ -99,8 +99,7 @@ function getWindowBounds() {
   const displays = screen.getAllDisplays();
   const b = state.bounds;
   const fits = b &&
-    b.width >= 300 && b.width <= 1200 &&
-    b.height >= 300 && b.height <= 1200 &&
+    b.width >= 300 && b.height >= 300 &&
     displays.some((d) => {
       const area = d.workArea;
       return b.x >= area.x && b.y >= area.y &&
@@ -152,6 +151,10 @@ function createWindow() {
   });
 
   win.loadFile(path.join(__dirname, 'renderer', 'index.html'));
+  // Windows 会为无框窗口绘制原生标题文字，置为空格避免折叠标题栏后残留标题
+  win.webContents.on('did-finish-load', () => {
+    if (win && !win.isDestroyed()) win.setTitle(' ');
+  });
   win.once('ready-to-show', () => {
     applyWindowSettings();
     win.show();
