@@ -44,8 +44,9 @@ input { font-family: inherit; }
 
 .drag-strip {
   display: none;
-  height: 12px;
-  margin: -2px 0 0;
+  flex: 0 0 auto;
+  height: 10px;
+  margin: -4px 0 0;
 }
 
 body.hide-titlebar .drag-strip { display: block; }
@@ -76,15 +77,6 @@ body.locked .titlebar { -webkit-app-region: no-drag; }
 }
 
 body.hide-titlebar .titlebar { display: none; }
-
-.title-text {
-  font-size: 11.5px;
-  font-weight: 600;
-  letter-spacing: 0.6px;
-  color: rgba(216, 221, 229, 0.62);
-  -webkit-app-region: drag;
-  pointer-events: none;
-}
 
 .toolbar-left, .toolbar-right {
   display: flex;
