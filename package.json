@@ -1,0 +1,17 @@
+{
+  "name": "todo-task-desk",
+  "productName": "待办任务",
+  "version": "1.0.0",
+  "description": "桌面悬浮待办任务小工具",
+  "main": "main.js",
+  "author": "WorkBuddy",
+  "license": "MIT",
+  "scripts": {
+    "start": "electron .",
+    "pack": "electron-packager . \"待办任务\" --platform=win32 --arch=x64 --icon=assets/icon.ico --out=dist --overwrite --asar --prune=true --ignore=^/dist$ --ignore=^/assets/make_icon\\.py$ --win32metadata.ProductName=\"待办任务\" --win32metadata.FileDescription=\"桌面悬浮待办任务\""
+  },
+  "devDependencies": {
+    "electron": "^35.0.0",
+    "@electron/packager": "^18.3.6"
+  }
+}
