@@ -1,0 +1,59 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: '发布版本号，例如 v1.0.1'
+        required: true
+        default: 'v1.0.1'
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    runs-on: windows-latest
+    env:
+      RELEASE_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.version || github.ref_name }}
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 配置 Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: 同步 package.json 版本号
+        shell: pwsh
+        run: |
+          $ver = $env:RELEASE_TAG -replace '^v', ''
+          npm version $ver --no-git-tag-version --allow-same-version
+
+      - name: 安装依赖
+        run: npm ci
+
+      - name: 打包 Windows x64 便携版
+        run: npm run pack
+
+      - name: 压缩为发布包
+        shell: pwsh
+        run: |
+          $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          $appDir = Get-ChildItem -Path dist -Directory | Select-Object -First 1
+          $zipName = "todo-task-desk-v$version-win32-x64.zip"
+          Compress-Archive -Path (Join-Path $appDir.FullName '*') -DestinationPath $zipName
+          Write-Host "Created $zipName"
+
+      - name: 发布到 GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ env.RELEASE_TAG }}
+          name: 待办任务 ${{ env.RELEASE_TAG }}
+          files: todo-task-desk-*.zip
+          generate_release_notes: true
