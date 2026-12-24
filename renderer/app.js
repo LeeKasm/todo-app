@@ -9,18 +9,27 @@
   let state = {
     todos: [],
     recycle: [],
-    settings: { transparency: 50, showTitleBar: true, openAtLogin: false, alwaysOnTop: true },
+    settings: {
+      transparency: 50,
+      showTitleBar: true,
+      openAtLogin: false,
+      alwaysOnTop: true,
+      autoUpdate: true,
+      updateRepo: 'https://github.com/LeeKasm/todo-app',
+      updateToken: '',
+    },
     locked: false,
   };
   let editingId = null;
   let drag = null;
   let toastTimer = null;
   let emptyConfirmTimer = null;
+  let updating = false;
 
   const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
   const persist = () => api.saveData({ todos: state.todos, recycle: state.recycle, settings: state.settings });
 
-  // ---------- Toast ----------
+  // ---------- 提示气泡 ----------
   function showToast(message, options = {}) {
     const el = $('toast');
     el.innerHTML = '';
@@ -39,7 +48,7 @@
     toastTimer = setTimeout(() => el.classList.remove('show'), options.undo ? 4200 : 2000);
   }
 
-  // ---------- Rendering ----------
+  // ---------- 渲染 ----------
   function updateStats() {
     const done = state.todos.filter((t) => t.done).length;
     $('stats').textContent = state.todos.length
@@ -157,10 +166,13 @@
     $('transparencyValue').textContent = `${s.transparency}%`;
     $('showTitleBarCheck').checked = !!s.showTitleBar;
     $('alwaysOnTopCheck').checked = !!s.alwaysOnTop;
+    $('autoUpdateCheck').checked = s.autoUpdate !== false;
+    $('updateRepoInput').value = s.updateRepo || 'https://github.com/LeeKasm/todo-app';
+    $('updateTokenInput').value = s.updateToken || '';
     document.body.classList.toggle('hide-titlebar', !s.showTitleBar);
   }
 
-  // ---------- Todo operations ----------
+  // ---------- 待办操作 ----------
   function addTodo() {
     const input = $('todoInput');
     const value = input.value.trim();
@@ -239,7 +251,7 @@
     input.addEventListener('blur', () => finish(true));
   }
 
-  // ---------- Drag to reorder ----------
+  // ---------- 拖拽排序 ----------
   const todoList = $('todoList');
 
   function updateDropLine(pointerY) {
@@ -320,7 +332,7 @@
   window.addEventListener('pointerup', finishDrag);
   window.addEventListener('pointercancel', finishDrag);
 
-  // ---------- List events ----------
+  // ---------- 列表事件 ----------
   todoList.addEventListener('click', (e) => {
     const check = e.target.closest('.check');
     if (check) {
@@ -344,10 +356,11 @@
   });
   $('addBtn').addEventListener('click', addTodo);
 
-  // ---------- Popups ----------
+  // ---------- 弹层 ----------
   function closePopups() {
     $('settingsPopup').hidden = true;
     $('recyclePopup').hidden = true;
+    if (!updating) $('updatePopup').hidden = true;
     resetEmptyConfirm();
   }
 
@@ -390,7 +403,7 @@
     showToast('回收站已清空');
   });
 
-  // ---------- Settings controls ----------
+  // ---------- 设置控件 ----------
   $('transparencyRange').addEventListener('input', (e) => {
     const value = Number(e.target.value);
     state.settings.transparency = value;
@@ -413,7 +426,7 @@
   });
 
   document.addEventListener('keydown', (e) => {
-    if (e.key !== 'Escape' || editingId) return;
+    if (e.key !== 'Escape' || editingId || updating) return;
     e.preventDefault();
     closePopups();
     toggleTitleBar();
@@ -432,7 +445,79 @@
     showToast(enabled ? '已开启开机自启' : '已关闭开机自启');
   });
 
-  // ---------- Lock & window controls ----------
+  // ---------- 自动更新 ----------
+  function showUpdatePopup(info) {
+    $('updateVersion').textContent = `v${info.latestVersion}`;
+    $('updateNotes').textContent = info.notes || '暂无更新说明';
+    $('updateProgress').hidden = true;
+    $('updateLaterBtn').hidden = false;
+    $('updateNowBtn').hidden = false;
+    $('updateLaterBtn').disabled = false;
+    $('updateNowBtn').disabled = false;
+    closePopups();
+    $('updatePopup').hidden = false;
+  }
+
+  $('autoUpdateCheck').addEventListener('change', (e) => {
+    state.settings.autoUpdate = e.target.checked;
+    persist();
+    showToast(e.target.checked ? '已开启启动检查更新' : '已关闭自动检查更新');
+  });
+
+  $('updateRepoInput').addEventListener('change', (e) => {
+    state.settings.updateRepo = e.target.value.trim() || 'https://github.com/LeeKasm/todo-app';
+    e.target.value = state.settings.updateRepo;
+    persist();
+  });
+
+  $('updateTokenInput').addEventListener('change', (e) => {
+    state.settings.updateToken = e.target.value.trim();
+    persist();
+  });
+
+  $('checkUpdateBtn').addEventListener('click', () => {
+    closePopups();
+    showToast('正在检查更新...');
+    api.checkUpdate();
+  });
+
+  $('updateLaterBtn').addEventListener('click', () => {
+    $('updatePopup').hidden = true;
+  });
+
+  $('updateNowBtn').addEventListener('click', async () => {
+    updating = true;
+    $('updateLaterBtn').disabled = true;
+    $('updateNowBtn').disabled = true;
+    $('updateProgress').hidden = false;
+    $('updateStatus').textContent = '正在下载更新包...';
+    $('progressFill').style.width = '0%';
+    try {
+      await api.startUpdate();
+    } catch (err) {
+      updating = false;
+      $('updateProgress').hidden = true;
+      $('updateLaterBtn').disabled = false;
+      $('updateNowBtn').disabled = false;
+      showToast(`更新失败：${err.message || err}`);
+    }
+  });
+
+  api.onUpdateAvailable((info) => showUpdatePopup(info));
+  api.onUpdateProgress(({ phase, percent }) => {
+    $('updateStatus').textContent = `${phase} ${percent}%`;
+    $('progressFill').style.width = `${percent}%`;
+  });
+  api.onUpdateError((message) => {
+    updating = false;
+    $('updateProgress').hidden = true;
+    $('updateLaterBtn').disabled = false;
+    $('updateNowBtn').disabled = false;
+    showToast(`更新失败：${message}`);
+  });
+  api.onUpdateToast((message) => showToast(message));
+
+  // ---------- 锁定与窗口控制 ----------
   function applyLockedUI() {
     document.body.classList.toggle('locked', state.locked);
     $('lockBtn').dataset.tip = state.locked ? '解锁窗口' : '锁定窗口';
@@ -465,7 +550,7 @@
   });
   api.onToast((msg) => showToast(msg));
 
-  // ---------- Init ----------
+  // ---------- 初始化 ----------
   async function init() {
     try {
       state = await api.loadData();

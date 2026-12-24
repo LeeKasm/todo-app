@@ -1,4 +1,4 @@
-"""Generate the app's own green checklist logo (PNG + ICO + ICNS)."""
+"""生成应用自绘的绿色清单 LOGO（PNG + ICO + ICNS）。"""
 from pathlib import Path
 from PIL import Image, ImageDraw
 
@@ -14,7 +14,7 @@ def make_logo():
     img = Image.new("RGBA", (S, S), (0, 0, 0, 0))
     d = ImageDraw.Draw(img)
 
-    # Green rounded tile with subtle vertical gradient
+    # 绿色圆角方块，带柔和的纵向渐变
     tile = Image.new("RGBA", (S, S), (0, 0, 0, 0))
     td = ImageDraw.Draw(tile)
     top, bottom = (49, 199, 99), (22, 145, 68)
@@ -24,22 +24,22 @@ def make_logo():
     ImageDraw.Draw(mask).rounded_rectangle((36, 36, S - 36, S - 36), radius=210, fill=255)
     img.paste(tile, (0, 0), mask)
 
-    # Soft inner highlight border
+    # 柔和的内高光描边
     d = ImageDraw.Draw(img)
     d.rounded_rectangle((44, 44, S - 44, S - 44), radius=202,
                         outline=(255, 255, 255, 58), width=10)
 
-    # Three checklist rows: bold white check + white bar
+    # 三行清单：白色粗对勾 + 白色文字条
     rows = [290, 512, 734]
     for cy in rows:
-        # checkmark
+        # 对勾
         d.line([(205, cy + 8), (255, cy + 58), (348, cy - 48)],
                fill=(255, 255, 255, 255), width=46, joint="curve")
-        # rounded text bar
+        # 圆角文字条
         d.rounded_rectangle((420, cy - 26, 810, cy + 26), radius=26,
                             fill=(255, 255, 255, 245))
 
-    # Small gold accent dot at top-right (distinct from the reference store icon)
+    # 右上角金色小圆点（与参考商店图标区分开）
     d.ellipse((772, 150, 872, 250), fill=(255, 212, 92, 255))
 
     return img

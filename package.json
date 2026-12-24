@@ -1,8 +1,9 @@
 {
   "name": "todo-task-desk",
   "productName": "待办任务",
-  "version": "1.0.0",
+  "version": "1.0.7",
   "description": "桌面悬浮待办任务小工具",
+  "repository": "https://github.com/LeeKasm/todo-app",
   "main": "main.js",
   "author": "WorkBuddy",
   "license": "MIT",

@@ -1,6 +1,8 @@
 const { app, BrowserWindow, Tray, Menu, ipcMain, nativeImage, screen } = require('electron');
 const fs = require('fs');
 const path = require('path');
+const { spawn } = require('child_process');
+const updater = require('./updater');
 
 const SEVEN_DAYS = 7 * 24 * 60 * 60 * 1000;
 let DATA_FILE = null;
@@ -15,6 +17,7 @@ function getDataFile() {
 let win = null;
 let tray = null;
 let isQuitting = false;
+let updating = false;
 let saveTimer = null;
 let purgeTimer = null;
 
@@ -26,6 +29,9 @@ const defaultState = () => ({
     showTitleBar: true,
     openAtLogin: false,
     alwaysOnTop: true,
+    autoUpdate: true,
+    updateRepo: updater.DEFAULT_REPO,
+    updateToken: '',
   },
   locked: false,
   bounds: null,
@@ -78,7 +84,7 @@ function scheduleSave() {
 
 function opacityFromTransparency(value) {
   const t = Math.min(100, Math.max(0, Number(value)));
-  // 0% => fully opaque, 50% => 0.75 (matches the reference look), 100% => 0.5
+  // 0% 完全不透明，50% 为 0.75（与参考样式一致），100% 为 0.5
   return 1 - (t / 100) * 0.5;
 }
 
@@ -126,6 +132,113 @@ function applyWindowSettings() {
   if (win.isResizable() !== !state.locked) win.setResizable(!state.locked);
 }
 
+// 仅打包版写入系统开机启动项，避免开发版把 node_modules 里的 electron.exe 注册成启动项
+function setStartupItem(enabled) {
+  if (!app.isPackaged) return;
+  app.setLoginItemSettings({ openAtLogin: !!enabled });
+}
+
+function sendToRenderer(channel, payload) {
+  if (win && !win.isDestroyed()) win.webContents.send(channel, payload);
+}
+
+// 提取可安全传给渲染层的更新信息
+function publicUpdateInfo(info) {
+  return {
+    currentVersion: info.currentVersion,
+    latestVersion: info.latestVersion,
+    tag: info.tag,
+    notes: info.notes,
+    url: info.url,
+    repo: info.repo,
+  };
+}
+
+// 检查 Git 仓库最新 Release，发现新版本时通知界面
+async function checkForUpdates(manual = false) {
+  if (updating) return null;
+  try {
+    const info = await updater.checkUpdate(
+      state.settings.updateRepo,
+      app.getVersion(),
+      state.settings.updateToken
+    );
+    if (info.hasUpdate) {
+      sendToRenderer('update:available', publicUpdateInfo(info));
+    } else if (manual) {
+      sendToRenderer('update:toast', info.assetMissing ? '已是最新版本，但暂无当前平台的安装包' : '已是最新版本');
+    }
+    return info.hasUpdate ? publicUpdateInfo(info) : null;
+  } catch (err) {
+    if (manual) sendToRenderer('update:toast', `检查更新失败：${err.message || err}`);
+    return null;
+  }
+}
+
+// 后台下载安装包、解压、替换文件并重启
+async function startUpdate() {
+  if (updating) return false;
+  updating = true;
+  try {
+    const info = await updater.checkUpdate(
+      state.settings.updateRepo,
+      app.getVersion(),
+      state.settings.updateToken
+    );
+    if (!info.hasUpdate) throw new Error('没有可用的新版本');
+
+    const downloadDir = path.join(app.getPath('userData'), 'update-downloads');
+    fs.mkdirSync(downloadDir, { recursive: true });
+    const archive = path.join(downloadDir, info.asset.name);
+    sendToRenderer('update:progress', { phase: '正在下载更新包', percent: 0 });
+    await updater.downloadAsset(info.asset, archive, state.settings.updateToken, (percent) => {
+      sendToRenderer('update:progress', { phase: '正在下载更新包', percent });
+    });
+
+    sendToRenderer('update:progress', { phase: '正在解压更新包', percent: 100 });
+    const staging = path.join(downloadDir, `staging-${Date.now()}`);
+    await updater.extractArchive(archive, staging, process.platform);
+
+    if (!app.isPackaged) {
+      fs.rmSync(archive, { force: true });
+      fs.rmSync(staging, { recursive: true, force: true });
+      throw new Error('开发模式不支持自动替换，请使用正式版升级');
+    }
+
+    sendToRenderer('update:progress', { phase: '正在替换并重启', percent: 100 });
+    const helperPath = path.join(downloadDir, 'apply-update.js');
+    const configPath = path.join(downloadDir, 'apply-update.json');
+    fs.copyFileSync(path.join(__dirname, 'updater.js'), helperPath);
+    const targetDir = process.platform === 'darwin'
+      ? path.dirname(path.resolve(process.execPath, '../../..'))
+      : path.dirname(process.execPath);
+    const config = {
+      waitPid: process.pid,
+      staging,
+      targetDir,
+      exePath: process.execPath,
+      platform: process.platform,
+      appName: '待办任务',
+      cleanup: [archive, configPath, helperPath, staging],
+    };
+    fs.writeFileSync(configPath, JSON.stringify(config), 'utf8');
+    const child = spawn(process.execPath, [helperPath, '--apply-update', configPath], {
+      env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' },
+      cwd: targetDir,
+      detached: true,
+      stdio: 'ignore',
+    });
+    child.unref();
+    isQuitting = true;
+    app.quit();
+    return true;
+  } catch (err) {
+    updating = false;
+    sendToRenderer('update:error', err.message || String(err));
+    return false;
+  }
+}
+
 function createWindow() {
   const bounds = getWindowBounds();
   win = new BrowserWindow({
@@ -153,11 +266,11 @@ function createWindow() {
     },
   });
 
-  // Keep the document title out of the native window, including on reload.
+  // 阻止页面标题更新，避免刷新后原生窗口标题再次出现
   win.on('page-title-updated', event => event.preventDefault());
   if (process.platform === 'win32') {
-    // WM_NCACTIVATE can paint a native caption behind transparent corners.
-    // Refresh the window style after Windows finishes drawing it.
+    // WM_NCACTIVATE 可能在透明圆角后面绘制原生标题栏
+    // 等 Windows 绘制完成后刷新窗口样式
     const panel = win;
     let pending = false;
     panel.hookWindowMessage(0x0086, () => {
@@ -214,6 +327,13 @@ function updateTrayMenu() {
       label: '面板归位',
       click: () => resetPanelPosition(),
     },
+    {
+      label: '检查更新',
+      click: () => {
+        showWindow();
+        checkForUpdates(true);
+      },
+    },
     { type: 'separator' },
     {
       label: '退出程序',
@@ -263,7 +383,7 @@ function setLocked(locked) {
   updateTrayMenu();
 }
 
-// Single instance lock
+// 单实例锁
 const gotLock = app.requestSingleInstanceLock();
 if (!gotLock) {
   app.quit();
@@ -275,10 +395,12 @@ if (!gotLock) {
     createWindow();
     createTray();
 
-    // Keep 7-day cleanup running even while the window is hidden
+    // 窗口隐藏时仍保持每 10 分钟的 7 天过期清理
     purgeTimer = setInterval(() => purgeExpired(true), 10 * 60 * 1000);
-    if (state.settings.openAtLogin !== undefined) {
-      app.setLoginItemSettings({ openAtLogin: !!state.settings.openAtLogin });
+    setStartupItem(state.settings.openAtLogin);
+    // 开启自动更新时，启动后检查一次 Git 仓库的最新 Release
+    if (state.settings.autoUpdate !== false) {
+      setTimeout(() => checkForUpdates(false), 1500);
     }
   });
 }
@@ -290,10 +412,10 @@ app.on('before-quit', () => {
 });
 
 app.on('window-all-closed', () => {
-  // The app lives in the tray; only explicit quit exits.
+  // 程序常驻托盘，只有显式退出时才结束
 });
 
-// --- IPC ---
+// --- IPC 通信 ---
 ipcMain.handle('data:load', () => {
   purgeExpired(false);
   return state;
@@ -307,7 +429,7 @@ ipcMain.handle('data:save', (_event, partial) => {
     state.settings = { ...state.settings, ...partial.settings };
     applyWindowSettings();
     if (typeof partial.settings.openAtLogin === 'boolean') {
-      app.setLoginItemSettings({ openAtLogin: partial.settings.openAtLogin });
+      setStartupItem(partial.settings.openAtLogin);
     }
   }
   saveStateNow();
@@ -350,8 +472,12 @@ ipcMain.handle('window:get-startup', () => {
 
 ipcMain.handle('window:set-startup', (_event, enabled) => {
   const val = !!enabled;
-  app.setLoginItemSettings({ openAtLogin: val });
+  setStartupItem(val);
   state.settings.openAtLogin = val;
   saveStateNow();
   return val;
 });
+
+ipcMain.handle('update:check', () => checkForUpdates(true));
+
+ipcMain.handle('update:start', () => startUpdate());

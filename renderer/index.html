@@ -71,9 +71,9 @@
       </footer>
     </div>
 
-    <!-- 外观设置弹层 -->
+    <!-- 外观与更新设置弹层 -->
     <div class="popup settings-popup" id="settingsPopup" hidden>
-      <div class="popup-title">外观设置</div>
+      <div class="popup-title">外观与更新设置</div>
       <div class="setting-row">
         <label for="transparencyRange">透明度：</label>
         <input type="range" id="transparencyRange" min="0" max="100" step="1" value="50" />
@@ -82,7 +82,28 @@
       <label class="check-setting"><input type="checkbox" id="showTitleBarCheck" checked /><span>显示标题栏（Esc 切换）</span></label>
       <label class="check-setting"><input type="checkbox" id="openAtLoginCheck" /><span>开机自启</span></label>
       <label class="check-setting"><input type="checkbox" id="alwaysOnTopCheck" checked /><span>窗口置顶</span></label>
-      <div class="popup-hint">提示：拖动标题栏可移动窗口</div>
+      <div class="setting-divider"></div>
+      <label class="check-setting"><input type="checkbox" id="autoUpdateCheck" checked /><span>启动时检查更新</span></label>
+      <div class="setting-row repo-row">
+        <input type="text" id="updateRepoInput" placeholder="GitHub 仓库地址" spellcheck="false" />
+        <button class="text-btn check-btn" id="checkUpdateBtn" type="button">检查</button>
+      </div>
+      <input type="password" id="updateTokenInput" class="token-input" placeholder="访问令牌（可选，私有仓库必填）" spellcheck="false" />
+      <div class="popup-hint">提示：拖动标题栏可移动窗口；更新从 Git 仓库的 Release 获取，公开仓库无需令牌</div>
+    </div>
+
+    <!-- 新版本提示弹层 -->
+    <div class="popup update-popup" id="updatePopup" hidden>
+      <div class="popup-title">发现新版本 <span class="version-tag" id="updateVersion"></span></div>
+      <div class="update-notes" id="updateNotes"></div>
+      <div class="update-progress" id="updateProgress" hidden>
+        <div class="progress-track"><div class="progress-fill" id="progressFill"></div></div>
+        <div class="update-status" id="updateStatus">正在下载更新...</div>
+      </div>
+      <div class="update-actions">
+        <button class="mini-btn" id="updateLaterBtn" type="button">暂不升级</button>
+        <button class="mini-btn primary" id="updateNowBtn" type="button">立即升级</button>
+      </div>
     </div>
 
     <!-- 回收站弹层 -->
