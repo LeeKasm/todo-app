@@ -35,11 +35,19 @@ function compareVersions(current, latest) {
   return 0;
 }
 
-// 发起 HTTPS 请求，自动跟随重定向，仅对 GitHub API 附带令牌
-function httpsRequest(url, options = {}) {
+// 获取 Electron 网络模块；独立辅助进程以纯 Node 运行时返回 null
+function getElectronNet() {
+  try {
+    const electron = require('electron');
+    return electron && electron.net ? electron.net : null;
+  } catch (_) {
+    return null;
+  }
+}
+
+// 单次 GET 请求：Electron 网络栈自动走系统代理，独立进程回退 Node 原生 https
+function requestOnce(url, options = {}) {
   return new Promise((resolve, reject) => {
-    const redirects = options.redirects || 0;
-    if (redirects > 5) return reject(new Error('重定向次数过多'));
     const headers = {
       'User-Agent': 'todo-task-desk-updater',
       Accept: options.accept || 'application/vnd.github+json',
@@ -48,17 +56,65 @@ function httpsRequest(url, options = {}) {
     if (options.token && /^https:\/\/api\.github\.com\//i.test(url)) {
       headers.Authorization = `Bearer ${options.token}`;
     }
-    const req = https.get(url, { headers, timeout: options.timeout || 20000 }, (res) => {
-      const status = res.statusCode || 0;
-      if (status >= 300 && status < 400 && res.headers.location) {
-        res.resume();
-        return resolve(httpsRequest(res.headers.location, { ...options, redirects: redirects + 1 }));
-      }
+    const timeout = options.timeout || 20000;
+    const net = options.useSystemProxy === false ? null : getElectronNet();
+
+    if (!net) {
+      const req = https.get(url, { headers, timeout }, (res) => resolve(res));
+      req.on('timeout', () => req.destroy(new Error('网络请求超时')));
+      req.on('error', reject);
+      return;
+    }
+
+    let req;
+    try {
+      req = net.request({ method: 'GET', url, headers });
+    } catch (err) {
+      reject(err);
+      return;
+    }
+    let settled = false;
+    const timer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      try { req.abort(); } catch (_) {}
+      reject(new Error('网络请求超时'));
+    }, timeout);
+    req.on('response', (res) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
       resolve(res);
     });
-    req.on('timeout', () => req.destroy(new Error('网络请求超时')));
-    req.on('error', reject);
+    req.on('error', (err) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      reject(err);
+    });
+    req.end();
   });
+}
+
+// 发起 HTTPS 请求，自动跟随重定向；系统代理连不上时自动回退直连，仅对 GitHub API 附带令牌
+async function httpsRequest(url, options = {}) {
+  const redirects = options.redirects || 0;
+  if (redirects > 5) throw new Error('重定向次数过多');
+  const useSystemProxy = options.useSystemProxy !== false;
+  let res;
+  try {
+    res = await requestOnce(url, { ...options, useSystemProxy });
+  } catch (err) {
+    // 仅在系统代理模式且尚未开始接收数据时回退直连，避免代理软件未开导致完全不可用
+    if (!useSystemProxy || options.noFallback || !getElectronNet()) throw err;
+    res = await requestOnce(url, { ...options, useSystemProxy: false, noFallback: true });
+  }
+  const status = res.statusCode || 0;
+  if (status >= 300 && status < 400 && res.headers.location) {
+    res.resume();
+    return httpsRequest(res.headers.location, { ...options, redirects: redirects + 1, useSystemProxy });
+  }
+  return res;
 }
 
 // 读取响应流文本
@@ -73,8 +129,8 @@ function readText(res) {
 }
 
 // 请求 GitHub JSON 接口并解析错误提示
-async function fetchJson(url, token) {
-  const res = await httpsRequest(url, { token });
+async function fetchJson(url, token, options) {
+  const res = await httpsRequest(url, { token, ...options });
   const text = await readText(res);
   if (res.statusCode < 200 || res.statusCode >= 300) {
     let message = `请求失败（HTTP ${res.statusCode}）`;
@@ -97,10 +153,10 @@ function pickAsset(assets, platform, arch) {
 }
 
 // 检查指定 Git 仓库的最新 Release
-async function checkUpdate(repoInput, currentVersion, token) {
+async function checkUpdate(repoInput, currentVersion, token, options = {}) {
   const repo = parseRepo(repoInput);
   if (!repo) throw new Error('Git 地址格式不正确，示例：https://github.com/owner/repo');
-  const release = await fetchJson(`https://api.github.com/repos/${repo}/releases/latest`, (token || '').trim());
+  const release = await fetchJson(`https://api.github.com/repos/${repo}/releases/latest`, (token || '').trim(), options);
   const tag = release.tag_name || '';
   const latestVersion = tag.replace(/^v/i, '');
   const newer = compareVersions(currentVersion, latestVersion) > 0;
@@ -163,14 +219,14 @@ async function downloadOnce(url, dest, options) {
 }
 
 // 下载发布包，网络中断时自动断点续传
-async function downloadAsset(asset, dest, token, onProgress) {
+async function downloadAsset(asset, dest, token, onProgress, options = {}) {
   const useApi = !!(token || '').trim();
   const url = useApi ? asset.url : (asset.browser_download_url || asset.url);
   const accept = useApi ? 'application/octet-stream' : 'application/vnd.github+json';
   const expected = Number(asset.size) || 0;
   for (let attempt = 1; attempt <= 8; attempt++) {
     try {
-      const size = await downloadOnce(url, dest, { token, accept, assetSize: expected, onProgress });
+      const size = await downloadOnce(url, dest, { token, accept, assetSize: expected, onProgress, ...options });
       if (expected && size && size !== expected) throw new Error('文件大小与预期不符');
       if (onProgress) onProgress(100);
       return dest;

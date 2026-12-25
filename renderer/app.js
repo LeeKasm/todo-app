@@ -17,6 +17,7 @@
       autoUpdate: true,
       updateRepo: 'https://github.com/LeeKasm/todo-app',
       updateToken: '',
+      useSystemProxy: true,
       bossKey: 'Alt+1',
     },
     locked: false,
@@ -170,6 +171,7 @@
     $('showTitleBarCheck').checked = !!s.showTitleBar;
     $('alwaysOnTopCheck').checked = !!s.alwaysOnTop;
     $('autoUpdateCheck').checked = s.autoUpdate !== false;
+    $('useSystemProxyCheck').checked = s.useSystemProxy !== false;
     $('updateRepoInput').value = s.updateRepo || 'https://github.com/LeeKasm/todo-app';
     $('updateTokenInput').value = s.updateToken || '';
     $('bossKeyInput').value = s.bossKey ?? 'Alt+1';
@@ -572,6 +574,12 @@
     state.settings.autoUpdate = e.target.checked;
     persist();
     showToast(e.target.checked ? '已开启启动检查更新' : '已关闭自动检查更新');
+  });
+
+  $('useSystemProxyCheck').addEventListener('change', (e) => {
+    state.settings.useSystemProxy = e.target.checked;
+    persist();
+    showToast(e.target.checked ? '更新将自动走系统代理' : '更新将直连下载');
   });
 
   $('updateRepoInput').addEventListener('change', (e) => {

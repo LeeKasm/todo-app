@@ -1,4 +1,4 @@
-const { app, BrowserWindow, Tray, Menu, ipcMain, nativeImage, screen, globalShortcut } = require('electron');
+const { app, BrowserWindow, Tray, Menu, ipcMain, nativeImage, screen, globalShortcut, session } = require('electron');
 const fs = require('fs');
 const path = require('path');
 const { spawn } = require('child_process');
@@ -35,6 +35,7 @@ const defaultState = () => ({
     autoUpdate: true,
     updateRepo: updater.DEFAULT_REPO,
     updateToken: '',
+    useSystemProxy: true,
     bossKey: DEFAULT_BOSS_KEY,
   },
   locked: false,
@@ -182,7 +183,8 @@ async function checkForUpdates(manual = false) {
     const info = await updater.checkUpdate(
       state.settings.updateRepo,
       app.getVersion(),
-      state.settings.updateToken
+      state.settings.updateToken,
+      { useSystemProxy: state.settings.useSystemProxy !== false }
     );
     if (info.hasUpdate) {
       sendToRenderer('update:available', publicUpdateInfo(info));
@@ -204,7 +206,8 @@ async function startUpdate() {
     const info = await updater.checkUpdate(
       state.settings.updateRepo,
       app.getVersion(),
-      state.settings.updateToken
+      state.settings.updateToken,
+      { useSystemProxy: state.settings.useSystemProxy !== false }
     );
     if (!info.hasUpdate) throw new Error('没有可用的新版本');
 
@@ -214,7 +217,7 @@ async function startUpdate() {
     sendToRenderer('update:progress', { phase: '正在下载更新包', percent: 0 });
     await updater.downloadAsset(info.asset, archive, state.settings.updateToken, (percent) => {
       sendToRenderer('update:progress', { phase: '正在下载更新包', percent });
-    });
+    }, { useSystemProxy: state.settings.useSystemProxy !== false });
 
     sendToRenderer('update:progress', { phase: '正在解压更新包', percent: 100 });
     const staging = path.join(downloadDir, `staging-${Date.now()}`);
@@ -459,6 +462,8 @@ if (!gotLock) {
   app.on('second-instance', () => showWindow());
 
   app.whenReady().then(() => {
+    // 网络请求默认遵循系统代理设置（含 PAC 与绕过列表）
+    session.defaultSession.setProxy({ mode: 'system' });
     purgeExpired(false);
     createWindow();
     createTray();
