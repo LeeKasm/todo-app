@@ -82,6 +82,11 @@
       <label class="check-setting"><input type="checkbox" id="showTitleBarCheck" checked /><span>显示标题栏（Esc 切换）</span></label>
       <label class="check-setting"><input type="checkbox" id="openAtLoginCheck" /><span>开机自启</span></label>
       <label class="check-setting"><input type="checkbox" id="alwaysOnTopCheck" checked /><span>窗口置顶</span></label>
+      <div class="setting-row boss-key-row">
+        <label for="bossKeyInput">老板键：</label>
+        <input type="text" id="bossKeyInput" class="boss-key-input" value="Alt+1" placeholder="点击后按组合键" spellcheck="false" autocomplete="off" />
+        <button class="text-btn boss-key-reset" id="bossKeyResetBtn" type="button">默认</button>
+      </div>
       <div class="setting-divider"></div>
       <label class="check-setting"><input type="checkbox" id="autoUpdateCheck" checked /><span>启动时检查更新</span></label>
       <div class="setting-row repo-row">
@@ -89,7 +94,7 @@
         <button class="text-btn check-btn" id="checkUpdateBtn" type="button">检查</button>
       </div>
       <input type="password" id="updateTokenInput" class="token-input" placeholder="访问令牌（可选，私有仓库必填）" spellcheck="false" />
-      <div class="popup-hint">提示：拖动标题栏可移动窗口；更新从 Git 仓库的 Release 获取，公开仓库无需令牌</div>
+      <div class="popup-hint">提示：拖动标题栏可移动窗口；点击老板键输入框后直接按组合键录制，留空则关闭；更新从 Git 仓库的 Release 获取，公开仓库无需令牌</div>
     </div>
 
     <!-- 新版本提示弹层 -->

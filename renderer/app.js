@@ -17,6 +17,7 @@
       autoUpdate: true,
       updateRepo: 'https://github.com/LeeKasm/todo-app',
       updateToken: '',
+      bossKey: 'Alt+1',
     },
     locked: false,
   };
@@ -25,6 +26,8 @@
   let toastTimer = null;
   let emptyConfirmTimer = null;
   let updating = false;
+  let bossKeyCapturing = false;
+  let bossKeyBeforeCapture = 'Alt+1';
 
   const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
   const persist = () => api.saveData({ todos: state.todos, recycle: state.recycle, settings: state.settings });
@@ -169,6 +172,7 @@
     $('autoUpdateCheck').checked = s.autoUpdate !== false;
     $('updateRepoInput').value = s.updateRepo || 'https://github.com/LeeKasm/todo-app';
     $('updateTokenInput').value = s.updateToken || '';
+    $('bossKeyInput').value = s.bossKey ?? 'Alt+1';
     document.body.classList.toggle('hide-titlebar', !s.showTitleBar);
   }
 
@@ -426,7 +430,7 @@
   });
 
   document.addEventListener('keydown', (e) => {
-    if (e.key !== 'Escape' || editingId || updating) return;
+    if (e.key !== 'Escape' || editingId || updating || bossKeyCapturing) return;
     e.preventDefault();
     closePopups();
     toggleTitleBar();
@@ -443,6 +447,112 @@
     state.settings.openAtLogin = await api.setStartup(enabled);
     persist();
     showToast(enabled ? '已开启开机自启' : '已关闭开机自启');
+  });
+
+  // ---------- 老板键（全局显示/隐藏） ----------
+  // 将键盘事件转换成 Electron 全局快捷键字符串，例如 Alt+1、Ctrl+Shift+S
+  function eventToAccelerator(e) {
+    const mods = [];
+    if (e.ctrlKey) mods.push('Ctrl');
+    if (e.altKey) mods.push('Alt');
+    if (e.shiftKey) mods.push('Shift');
+    if (e.metaKey) mods.push('Meta');
+    if (!mods.length) return '';
+
+    let key = '';
+    const code = e.code || '';
+    if (/^Digit[0-9]$/.test(code)) key = code.slice(5);
+    else if (/^Numpad[0-9]$/.test(code)) key = `Num${code.slice(6)}`;
+    else if (/^Key[A-Z]$/.test(code)) key = code.slice(3);
+    else if (/^F([1-9]|1[0-9]|2[0-4])$/.test(code)) key = code;
+    else {
+      const named = {
+        Space: 'Space', Enter: 'Enter', Escape: 'Escape', Tab: 'Tab',
+        Backspace: 'Backspace', Delete: 'Delete', Insert: 'Insert',
+        Home: 'Home', End: 'End', PageUp: 'PageUp', PageDown: 'PageDown',
+        ArrowUp: 'Up', ArrowDown: 'Down', ArrowLeft: 'Left', ArrowRight: 'Right',
+        NumpadAdd: 'NumAdd', NumpadSubtract: 'NumSub', NumpadMultiply: 'NumMult',
+        NumpadDivide: 'NumDiv', NumpadDecimal: 'NumDec',
+      };
+      key = named[code] || '';
+    }
+    return key ? [...mods, key].join('+') : '';
+  }
+
+  async function applyBossKey(value, silent = false) {
+    const key = (value || '').trim().replace(/\s+/g, '');
+    const res = await api.setBossKey(key);
+    if (!res || !res.ok) {
+      $('bossKeyInput').value = (res && res.key) || state.settings.bossKey || 'Alt+1';
+      showToast('快捷键无效或已被占用，请换一个');
+      return false;
+    }
+    state.settings.bossKey = res.key;
+    $('bossKeyInput').value = res.key;
+    if (!silent) showToast(res.key ? `老板键已设为 ${res.key}` : '已关闭老板键');
+    return true;
+  }
+
+  function endBossKeyCapture() {
+    bossKeyCapturing = false;
+    $('bossKeyInput').classList.remove('recording');
+    $('bossKeyInput').placeholder = '点击后按组合键';
+  }
+
+  const bossKeyInput = $('bossKeyInput');
+
+  bossKeyInput.addEventListener('focus', () => {
+    if (bossKeyCapturing) return;
+    bossKeyCapturing = true;
+    bossKeyBeforeCapture = state.settings.bossKey || 'Alt+1';
+    bossKeyInput.classList.add('recording');
+    bossKeyInput.placeholder = '请按下组合键...';
+    // 录制期间临时注销，避免当前老板键抢先触发显示/隐藏
+    api.setBossKey('', true);
+  });
+
+  bossKeyInput.addEventListener('keydown', async (e) => {
+    e.stopPropagation();
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      endBossKeyCapture();
+      bossKeyInput.value = bossKeyBeforeCapture;
+      await applyBossKey(bossKeyBeforeCapture, true);
+      bossKeyInput.blur();
+      showToast('已取消录制');
+      return;
+    }
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      const typed = bossKeyInput.value.trim();
+      endBossKeyCapture();
+      await applyBossKey(typed);
+      bossKeyInput.blur();
+      return;
+    }
+    const acc = eventToAccelerator(e);
+    if (!acc) return; // 单独按下修饰键时继续等待
+    e.preventDefault();
+    endBossKeyCapture();
+    bossKeyInput.value = acc;
+    await applyBossKey(acc);
+    bossKeyInput.blur();
+  });
+
+  bossKeyInput.addEventListener('blur', async () => {
+    if (!bossKeyCapturing) return;
+    const typed = bossKeyInput.value.trim();
+    endBossKeyCapture();
+    if (typed !== bossKeyBeforeCapture) {
+      await applyBossKey(typed);
+    } else {
+      await applyBossKey(bossKeyBeforeCapture, true);
+    }
+  });
+
+  $('bossKeyResetBtn').addEventListener('click', async () => {
+    if (bossKeyCapturing) endBossKeyCapture();
+    await applyBossKey('Alt+1');
   });
 
   // ---------- 自动更新 ----------
@@ -548,6 +658,7 @@
     closePopups();
     $('settingsPopup').hidden = false;
   });
+  api.onWindowHide(() => closePopups());
   api.onToast((msg) => showToast(msg));
 
   // ---------- 初始化 ----------

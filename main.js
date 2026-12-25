@@ -1,10 +1,11 @@
-const { app, BrowserWindow, Tray, Menu, ipcMain, nativeImage, screen } = require('electron');
+const { app, BrowserWindow, Tray, Menu, ipcMain, nativeImage, screen, globalShortcut } = require('electron');
 const fs = require('fs');
 const path = require('path');
 const { spawn } = require('child_process');
 const updater = require('./updater');
 
 const SEVEN_DAYS = 7 * 24 * 60 * 60 * 1000;
+const DEFAULT_BOSS_KEY = 'Alt+1';
 let DATA_FILE = null;
 const ICON_PATH = path.join(__dirname, 'assets', 'icon.ico');
 const TRAY_PATH = path.join(__dirname, 'assets', 'tray.png');
@@ -20,6 +21,8 @@ let isQuitting = false;
 let updating = false;
 let saveTimer = null;
 let purgeTimer = null;
+let fadeTimer = null;
+let suppressFrameFix = false;
 
 const defaultState = () => ({
   todos: [],
@@ -32,6 +35,7 @@ const defaultState = () => ({
     autoUpdate: true,
     updateRepo: updater.DEFAULT_REPO,
     updateToken: '',
+    bossKey: DEFAULT_BOSS_KEY,
   },
   locked: false,
   bounds: null,
@@ -125,8 +129,25 @@ function resetPanelPosition() {
   if (win && !win.isDestroyed()) win.webContents.send('window:toast', '面板已归位');
 }
 
+function stopFade() {
+  if (fadeTimer) {
+    clearInterval(fadeTimer);
+    fadeTimer = null;
+  }
+}
+
+// 在窗口完全透明时刷新原生边框样式，避免显示之后重绘产生抖动
+function refreshNativeFrame() {
+  if (!win || win.isDestroyed()) return;
+  const minimizable = win.isMinimizable();
+  win.setMinimizable(!minimizable);
+  win.setMinimizable(minimizable);
+}
+
 function applyWindowSettings() {
   if (!win) return;
+  stopFade();
+  suppressFrameFix = false;
   win.setOpacity(opacityFromTransparency(state.settings.transparency));
   win.setAlwaysOnTop(!!state.settings.alwaysOnTop, 'floating');
   if (win.isResizable() !== !state.locked) win.setResizable(!state.locked);
@@ -274,7 +295,7 @@ function createWindow() {
     const panel = win;
     let pending = false;
     panel.hookWindowMessage(0x0086, () => {
-      if (pending) return;
+      if (suppressFrameFix || pending) return;
       pending = true;
       setImmediate(() => {
         if (!panel.isDestroyed() && panel.isVisible()) {
@@ -289,8 +310,7 @@ function createWindow() {
   win.loadFile(path.join(__dirname, 'renderer', 'index.html'));
   win.once('ready-to-show', () => {
     applyWindowSettings();
-    win.show();
-    updateTrayMenu();
+    showWindow();
   });
 
   const saveBounds = () => {
@@ -357,15 +377,46 @@ function createTray() {
 
 function showWindow() {
   if (!win) return;
+  stopFade();
+  const target = opacityFromTransparency(state.settings.transparency);
   if (win.isMinimized()) win.restore();
-  win.show();
+  if (!win.isVisible()) {
+    // 先以完全透明显示，在透明状态下完成边框修复，再平滑淡入，避免第一帧全亮再抖动
+    suppressFrameFix = true;
+    win.setOpacity(0);
+    win.show();
+    refreshNativeFrame();
+    const duration = 160;
+    const started = Date.now();
+    fadeTimer = setInterval(() => {
+      if (!win || win.isDestroyed() || !win.isVisible()) {
+        stopFade();
+        suppressFrameFix = false;
+        return;
+      }
+      const progress = Math.min(1, (Date.now() - started) / duration);
+      const eased = 1 - Math.pow(1 - progress, 3);
+      win.setOpacity(target * eased);
+      if (progress >= 1) {
+        stopFade();
+        win.setOpacity(target);
+        suppressFrameFix = false;
+      }
+    }, 16);
+  } else {
+    win.setOpacity(target);
+  }
   win.focus();
   updateTrayMenu();
 }
 
 function hideWindow() {
+  stopFade();
+  suppressFrameFix = false;
   if (!win) return;
+  win.setOpacity(opacityFromTransparency(state.settings.transparency));
   win.hide();
+  sendToRenderer('window:hide');
   updateTrayMenu();
 }
 
@@ -373,6 +424,23 @@ function toggleWindow() {
   if (!win) return;
   if (win.isVisible()) hideWindow();
   else showWindow();
+}
+
+// 规范化老板键字符串，并注册全局快捷键；留空表示关闭老板键
+function normalizeBossKey(value) {
+  if (typeof value !== 'string') return '';
+  return value.trim().replace(/\s+/g, '');
+}
+
+function registerBossKey(accelerator) {
+  globalShortcut.unregisterAll();
+  const key = normalizeBossKey(accelerator);
+  if (!key) return true;
+  try {
+    return !!globalShortcut.register(key, () => toggleWindow());
+  } catch (_) {
+    return false;
+  }
 }
 
 function setLocked(locked) {
@@ -394,6 +462,7 @@ if (!gotLock) {
     purgeExpired(false);
     createWindow();
     createTray();
+    registerBossKey(state.settings.bossKey);
 
     // 窗口隐藏时仍保持每 10 分钟的 7 天过期清理
     purgeTimer = setInterval(() => purgeExpired(true), 10 * 60 * 1000);
@@ -411,6 +480,10 @@ app.on('before-quit', () => {
   saveStateNow();
 });
 
+app.on('will-quit', () => {
+  globalShortcut.unregisterAll();
+});
+
 app.on('window-all-closed', () => {
   // 程序常驻托盘，只有显式退出时才结束
 });
@@ -426,10 +499,15 @@ ipcMain.handle('data:save', (_event, partial) => {
   if (Array.isArray(partial.todos)) state.todos = partial.todos;
   if (Array.isArray(partial.recycle)) state.recycle = partial.recycle;
   if (partial.settings && typeof partial.settings === 'object') {
+    const prevBossKey = state.settings.bossKey;
     state.settings = { ...state.settings, ...partial.settings };
     applyWindowSettings();
     if (typeof partial.settings.openAtLogin === 'boolean') {
       setStartupItem(partial.settings.openAtLogin);
+    }
+    if (Object.prototype.hasOwnProperty.call(partial.settings, 'bossKey') &&
+        normalizeBossKey(partial.settings.bossKey) !== prevBossKey) {
+      registerBossKey(state.settings.bossKey);
     }
   }
   saveStateNow();
@@ -476,6 +554,19 @@ ipcMain.handle('window:set-startup', (_event, enabled) => {
   state.settings.openAtLogin = val;
   saveStateNow();
   return val;
+});
+
+// 设置老板键；temporary 为 true 时仅临时注销/注册，不写入设置（用于录制时避免快捷键抢先触发）
+ipcMain.handle('window:set-boss-key', (_event, key, temporary = false) => {
+  const value = normalizeBossKey(key);
+  if (!registerBossKey(value)) {
+    return { ok: false, key: state.settings.bossKey };
+  }
+  if (!temporary) {
+    state.settings.bossKey = value;
+    saveStateNow();
+  }
+  return { ok: true, key: value };
 });
 
 ipcMain.handle('update:check', () => checkForUpdates(true));

@@ -455,7 +455,7 @@ body.hide-titlebar .footer-settings-btn { display: inline-flex; }
   background: rgba(255, 255, 255, 0.09);
 }
 .repo-row { margin-bottom: 8px; }
-.repo-row input, .token-input {
+.repo-row input, .token-input, .boss-key-row input {
   flex: 1;
   min-width: 0;
   height: 27px;
@@ -468,9 +468,16 @@ body.hide-titlebar .footer-settings-btn { display: inline-flex; }
   outline: none;
   user-select: text;
 }
-.repo-row input:focus, .token-input:focus { border-color: rgba(74, 158, 240, 0.7); }
-.repo-row input::placeholder, .token-input::placeholder { color: #848e9c; }
+.repo-row input:focus, .token-input:focus, .boss-key-row input:focus { border-color: rgba(74, 158, 240, 0.7); }
+.repo-row input::placeholder, .token-input::placeholder, .boss-key-row input::placeholder { color: #848e9c; }
 .token-input { width: 100%; margin-bottom: 2px; }
+.boss-key-row { margin-bottom: 10px; }
+.boss-key-row input { text-align: center; letter-spacing: 0.4px; }
+.boss-key-row input.recording {
+  border-color: rgba(74, 158, 240, 0.8);
+  background: rgba(45, 129, 216, 0.18);
+  color: #9cccff;
+}
 
 .version-tag {
   display: inline-block;

@@ -10,6 +10,8 @@ contextBridge.exposeInMainWorld('todoAPI', {
   setTransparency: (value) => ipcRenderer.invoke('window:set-opacity', value),
   getStartup: () => ipcRenderer.invoke('window:get-startup'),
   setStartup: (enabled) => ipcRenderer.invoke('window:set-startup', enabled),
+  setBossKey: (key, temporary = false) => ipcRenderer.invoke('window:set-boss-key', key, temporary),
+  onWindowHide: (cb) => ipcRenderer.on('window:hide', cb),
   checkUpdate: () => ipcRenderer.invoke('update:check'),
   startUpdate: () => ipcRenderer.invoke('update:start'),
   onUpdateAvailable: (cb) => ipcRenderer.on('update:available', (_e, info) => cb(info)),
