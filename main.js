@@ -1,4 +1,4 @@
-const { app, BrowserWindow, Tray, Menu, ipcMain, nativeImage, screen, globalShortcut, session } = require('electron');
+const { app, BrowserWindow, Tray, Menu, ipcMain, nativeImage, screen, globalShortcut, session, dialog } = require('electron');
 const fs = require('fs');
 const path = require('path');
 const { spawn } = require('child_process');
@@ -591,7 +591,18 @@ if (!gotLock) {
     try {
       const result = JSON.parse(fs.readFileSync(resultFile, 'utf8'));
       if (result && result.ok === false) {
-        pendingUpdateNotice = `升级被拦截：请在 360 中放行 ${path.dirname(process.execPath)}，再重新点击「立即升级」`;
+        const installDir = path.dirname(process.execPath);
+        const reason = result.reason || '文件被拒绝访问';
+        pendingUpdateNotice = `升级被拦截：请在 360 中放行 ${installDir}，再重新点击「立即升级」`;
+        setTimeout(() => {
+          dialog.showMessageBox({
+            type: 'warning',
+            title: '自动升级被拦截',
+            message: '检测到 360 等安全软件阻止了升级',
+            detail: `原因：${reason}\n\n请在 360 中将 ${installDir} 加入信任/白名单，然后重新点击「设置 → 检查更新 → 立即升级」。\n\n详细日志：${path.join(app.getPath('userData'), 'update-downloads', 'apply-update.log')}`,
+            buttons: ['知道了'],
+          }).catch(() => {});
+        }, 800);
       }
       fs.rmSync(resultFile, { force: true });
     } catch (_) {}
