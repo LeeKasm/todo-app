@@ -353,7 +353,7 @@ function replaceFile(src, dst) {
     }
     fs.ftruncateSync(fd, buf.length);
   };
-  const fd = fs.openSync(dst, 'r+b');
+  const fd = fs.openSync(dst, 'r+');
   try {
     writeAll(fd, data);
   } catch (err) {
