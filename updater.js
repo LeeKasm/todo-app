@@ -336,6 +336,34 @@ function fileHash(file) {
   }
 }
 
+// 原地覆盖文件：不删除、不重命名，规避安全软件对 unlink/rename 的拦截，失败时用内存副本回滚
+function replaceFile(src, dst) {
+  const data = fs.readFileSync(src);
+  let backup = null;
+  if (fs.existsSync(dst)) {
+    try { backup = fs.readFileSync(dst); } catch (_) {}
+  }
+  if (!backup) {
+    fs.writeFileSync(dst, data);
+    return;
+  }
+  const writeAll = (fd, buf) => {
+    for (let off = 0; off < buf.length;) {
+      off += fs.writeSync(fd, buf, off, Math.min(1024 * 1024, buf.length - off), off);
+    }
+    fs.ftruncateSync(fd, buf.length);
+  };
+  const fd = fs.openSync(dst, 'r+b');
+  try {
+    writeAll(fd, data);
+  } catch (err) {
+    try { writeAll(fd, backup); } catch (_) {}
+    throw err;
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
 // 递归列出目录下所有文件的相对路径
 function listFiles(dir, base = dir) {
   const out = [];
@@ -403,21 +431,9 @@ async function applyUpdate(config) {
         if (fs.existsSync(dst) && fileHash(src) === fileHash(dst)) continue;
         let done = false;
         for (let i = 0; i < 3 && !done; i++) {
-          const backup = `${dst}.todo-backup`;
           try {
             fs.mkdirSync(path.dirname(dst), { recursive: true });
-            // 先备份旧文件再覆盖，失败时立即回滚，避免安全软件拦截导致安装目录缺文件
-            if (fs.existsSync(dst)) {
-              fs.rmSync(backup, { recursive: true, force: true });
-              fs.renameSync(dst, backup);
-            }
-            try {
-              fs.cpSync(src, dst, { recursive: true, force: true });
-            } catch (err) {
-              if (fs.existsSync(backup)) fs.renameSync(backup, dst);
-              throw err;
-            }
-            fs.rmSync(backup, { recursive: true, force: true });
+            replaceFile(src, dst);
             done = true;
           } catch (err) {
             if (i === 2) log(`替换 ${rel} 失败：${err.message}`);
