@@ -304,8 +304,8 @@ async function startUpdate() {
       throw new Error('开发模式不支持自动替换，请使用正式版升级');
     }
 
-    // 解压与替换统一交给独立辅助进程，避免安全软件拦截主程序写入 dll/exe
-    const staging = path.join(downloadDir, `staging-${Date.now()}`);
+    // 解压与替换统一交给独立辅助进程，暂存目录放在系统 Temp，避免安全软件拦截 AppData 下写 dll/exe
+    const staging = path.join(app.getPath('temp'), `todo-task-update-${Date.now()}`);
     sendToRenderer('update:progress', { phase: '正在解压并替换', percent: 100 });
     const helperPath = path.join(downloadDir, 'apply-update.js');
     const configPath = path.join(downloadDir, 'apply-update.json');
