@@ -5,6 +5,7 @@
 const fs = require('fs');
 const path = require('path');
 const https = require('https');
+const zlib = require('zlib');
 const { spawn } = require('child_process');
 
 const DEFAULT_REPO = 'https://github.com/LeeKasm/todo-app';
@@ -251,13 +252,71 @@ function runCommand(cmd, args) {
   });
 }
 
+// 解析 ZIP 文件名，兼容 UTF-8 标志与 Windows 中文编码
+function decodeZipName(buf, utf8Flag) {
+  const utf8 = buf.toString('utf8');
+  if (utf8Flag || !utf8.includes('\ufffd')) return utf8;
+  try { return new TextDecoder('gbk').decode(buf); } catch (_) { return utf8; }
+}
+
+// 纯 Node 解压 ZIP，避免 Windows 调用 PowerShell 被安全软件拦截
+function unzipZip(archive, dest) {
+  const buf = fs.readFileSync(archive);
+  let eocd = -1;
+  const min = Math.max(0, buf.length - 65557);
+  for (let i = buf.length - 22; i >= min; i--) {
+    if (buf.readUInt32LE(i) === 0x06054b50) { eocd = i; break; }
+  }
+  if (eocd < 0) throw new Error('ZIP 格式无效：未找到目录结束记录');
+  const count = buf.readUInt16LE(eocd + 10);
+  let offset = buf.readUInt32LE(eocd + 16);
+  const root = path.resolve(dest);
+  fs.mkdirSync(root, { recursive: true });
+
+  for (let i = 0; i < count; i++) {
+    if (offset + 46 > buf.length || buf.readUInt32LE(offset) !== 0x02014b50) {
+      throw new Error('ZIP 中央目录损坏');
+    }
+    const flags = buf.readUInt16LE(offset + 8);
+    const method = buf.readUInt16LE(offset + 10);
+    const compSize = buf.readUInt32LE(offset + 20);
+    const uncompSize = buf.readUInt32LE(offset + 24);
+    const nameLen = buf.readUInt16LE(offset + 28);
+    const extraLen = buf.readUInt16LE(offset + 30);
+    const commentLen = buf.readUInt16LE(offset + 32);
+    const localOffset = buf.readUInt32LE(offset + 42);
+    const name = decodeZipName(buf.subarray(offset + 46, offset + 46 + nameLen), !!(flags & 0x800));
+    const isDir = name.endsWith('/') || ((buf.readUInt32LE(offset + 38) >>> 16) & 0x10) !== 0;
+    offset += 46 + nameLen + extraLen + commentLen;
+
+    const target = path.resolve(root, name);
+    if (target !== root && !target.startsWith(root + path.sep)) {
+      throw new Error(`ZIP 包含非法路径：${name}`);
+    }
+    if (isDir) {
+      fs.mkdirSync(target, { recursive: true });
+      continue;
+    }
+    if (buf.readUInt32LE(localOffset) !== 0x04034b50) throw new Error('ZIP 本地文件头损坏');
+    const localNameLen = buf.readUInt16LE(localOffset + 26);
+    const localExtraLen = buf.readUInt16LE(localOffset + 28);
+    const dataStart = localOffset + 30 + localNameLen + localExtraLen;
+    const data = buf.subarray(dataStart, dataStart + compSize);
+    let content;
+    if (method === 0) content = data;
+    else if (method === 8) content = zlib.inflateRawSync(data);
+    else throw new Error(`不支持的 ZIP 压缩方式：${method}`);
+    if (content.length !== uncompSize) throw new Error(`ZIP 文件损坏：${name}`);
+    fs.mkdirSync(path.dirname(target), { recursive: true });
+    fs.writeFileSync(target, content);
+  }
+}
+
 // 解压发布包到临时目录
 async function extractArchive(archive, dest, platform) {
   fs.mkdirSync(dest, { recursive: true });
   if (platform === 'win32') {
-    const escape = (s) => s.replace(/'/g, "''");
-    const command = `Expand-Archive -LiteralPath '${escape(archive)}' -DestinationPath '${escape(dest)}' -Force`;
-    await runCommand('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', command]);
+    unzipZip(archive, dest);
   } else if (platform === 'darwin') {
     await runCommand('ditto', ['-x', '-k', archive, dest]);
   } else {
@@ -269,57 +328,88 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 // 在独立进程里等待旧程序退出后替换文件并重启
 async function applyUpdate(config) {
-  const { waitPid, staging, targetDir, exePath, platform, appName, cleanup } = config;
-  let alive = true;
-  for (let i = 0; i < 80; i++) {
-    alive = true;
+  const { waitPid, staging, targetDir, exePath, platform, appName, cleanup, logPath } = config;
+  const log = (msg) => {
     try {
-      process.kill(waitPid, 0);
-    } catch (err) {
-      alive = err.code === 'EPERM';
-    }
-    if (!alive) break;
-    await sleep(250);
-  }
-  if (alive) throw new Error('旧进程未能及时退出');
-  await sleep(300);
-
-  if (platform === 'darwin') {
-    const bundle = path.resolve(exePath, '../../..');
-    const oldBundle = `${bundle}.old`;
-    const newBundle = path.join(staging, `${appName}.app`);
-    fs.rmSync(oldBundle, { recursive: true, force: true });
-    if (fs.existsSync(bundle)) fs.renameSync(bundle, oldBundle);
-    fs.renameSync(newBundle, bundle);
-    fs.rmSync(oldBundle, { recursive: true, force: true });
-  } else {
-    // 文件可能短暂被占用，逐个复制并重试
-    for (const name of fs.readdirSync(staging)) {
-      const src = path.join(staging, name);
-      const dst = path.join(targetDir, name);
-      let done = false;
-      for (let i = 0; i < 20 && !done; i++) {
-        try {
-          fs.rmSync(dst, { recursive: true, force: true });
-          fs.cpSync(src, dst, { recursive: true, force: true });
-          done = true;
-        } catch (_) {
-          await sleep(500);
-        }
+      if (logPath) fs.appendFileSync(logPath, `[${new Date().toISOString()}] ${msg}\n`);
+    } catch (_) {}
+  };
+  try {
+    log(`开始替换，等待旧进程 ${waitPid} 退出`);
+    let alive = true;
+    for (let i = 0; i < 160; i++) {
+      alive = true;
+      try {
+        process.kill(waitPid, 0);
+      } catch (err) {
+        alive = err.code === 'EPERM';
       }
-      if (!done) throw new Error(`替换文件失败：${name}`);
+      if (!alive) break;
+      await sleep(250);
     }
-  }
+    if (alive) log('等待旧进程超时，仍尝试替换');
+    await sleep(300);
 
-  for (const file of cleanup || []) {
-    try { fs.rmSync(file, { recursive: true, force: true }); } catch (_) {}
-  }
+    if (platform === 'darwin') {
+      const bundle = path.resolve(exePath, '../../..');
+      const oldBundle = `${bundle}.old`;
+      const newBundle = path.join(staging, `${appName}.app`);
+      fs.rmSync(oldBundle, { recursive: true, force: true });
+      if (fs.existsSync(bundle)) fs.renameSync(bundle, oldBundle);
+      fs.renameSync(newBundle, bundle);
+      fs.rmSync(oldBundle, { recursive: true, force: true });
+      log('已完成 macOS 应用包替换');
+    } else {
+      // 文件可能短暂被占用，逐个复制并重试
+      for (const name of fs.readdirSync(staging)) {
+        const src = path.join(staging, name);
+        const dst = path.join(targetDir, name);
+        let done = false;
+        for (let i = 0; i < 20 && !done; i++) {
+          try {
+            fs.rmSync(dst, { recursive: true, force: true });
+            fs.cpSync(src, dst, { recursive: true, force: true });
+            done = true;
+          } catch (_) {
+            await sleep(500);
+          }
+        }
+        if (!done) throw new Error(`替换文件失败：${name}`);
+      }
+      log('已完成文件替换');
+    }
 
-  if (platform === 'darwin') {
-    const bundle = path.resolve(exePath, '../../..');
-    spawn('open', ['-a', bundle], { detached: true, stdio: 'ignore' }).unref();
-  } else {
-    spawn(exePath, [], { cwd: targetDir, detached: true, stdio: 'ignore' }).unref();
+    for (const file of cleanup || []) {
+      try { fs.rmSync(file, { recursive: true, force: true }); } catch (_) {}
+    }
+
+    // 清除辅助进程的 Node 模式开关，否则新程序会以 Node 而非 Electron 图形界面启动
+    const launchEnv = { ...process.env };
+    delete launchEnv.ELECTRON_RUN_AS_NODE;
+    delete launchEnv.NODE_OPTIONS;
+    const launch = () => platform === 'darwin'
+      ? spawn('open', ['-a', path.resolve(exePath, '../../..')], { detached: true, stdio: 'ignore', env: launchEnv })
+      : spawn(exePath, [], { cwd: targetDir, detached: true, stdio: 'ignore', env: launchEnv });
+
+    log('正在重启新版本');
+    const child = launch();
+    child.on('error', (err) => {
+      log(`首次重启失败，1 秒后重试：${err.message}`);
+      setTimeout(() => {
+        try {
+          const retry = launch();
+          retry.on('error', (e) => log(`重启重试失败：${e.message}`));
+          retry.unref();
+        } catch (e) {
+          log(`重启重试失败：${e.message}`);
+        }
+      }, 1000);
+    });
+    child.unref();
+    log('重启命令已发出');
+  } catch (err) {
+    log(`替换失败：${err.message || err}`);
+    throw err;
   }
 }
 

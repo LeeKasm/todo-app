@@ -312,6 +312,8 @@ async function startUpdate() {
     sendToRenderer('update:progress', { phase: '正在替换并重启', percent: 100 });
     const helperPath = path.join(downloadDir, 'apply-update.js');
     const configPath = path.join(downloadDir, 'apply-update.json');
+    const logPath = path.join(downloadDir, 'apply-update.log');
+    fs.writeFileSync(logPath, '');
     fs.copyFileSync(path.join(__dirname, 'updater.js'), helperPath);
     const targetDir = process.platform === 'darwin'
       ? path.dirname(path.resolve(process.execPath, '../../..'))
@@ -323,6 +325,7 @@ async function startUpdate() {
       exePath: process.execPath,
       platform: process.platform,
       appName: '待办任务',
+      logPath,
       cleanup: [archive, configPath, helperPath, staging],
     };
     fs.writeFileSync(configPath, JSON.stringify(config), 'utf8');
