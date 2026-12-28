@@ -465,21 +465,23 @@ async function applyUpdate(config) {
       : spawn(exePath, [], { cwd: targetDir, detached: true, stdio: 'ignore', env: launchEnv });
 
     log('正在重启新版本');
-    const child = launch();
-    child.on('error', (err) => {
-      log(`首次重启失败，1 秒后重试：${err.message}`);
-      setTimeout(() => {
-        try {
-          const retry = launch();
-          retry.on('error', (e) => log(`重启重试失败：${e.message}`));
-          retry.unref();
-        } catch (e) {
-          log(`重启重试失败：${e.message}`);
-        }
-      }, 1000);
-    });
-    child.unref();
+    let retries = 0;
+    const start = () => {
+      const child = launch();
+      child.on('error', (err) => {
+        log(`启动新版本失败：${err.message}`);
+        if (retries++ < 3) setTimeout(start, 1500);
+      });
+      child.on('exit', (code) => {
+        log(`新版本进程退出（code=${code}）`);
+        if (code !== 0 && retries++ < 3) setTimeout(start, 1500);
+      });
+      child.unref();
+    };
+    start();
     log('重启命令已发出');
+    // 辅助进程短暂驻留，避免新进程因父进程立即退出被安全软件连带结束
+    await sleep(3000);
   } catch (err) {
     log(`替换失败：${err.message || err}`);
     throw err;
