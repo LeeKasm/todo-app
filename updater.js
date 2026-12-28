@@ -462,7 +462,7 @@ async function applyUpdate(config) {
     delete launchEnv.NODE_OPTIONS;
     const launch = () => platform === 'darwin'
       ? spawn('open', ['-a', path.resolve(exePath, '../../..')], { detached: true, stdio: 'ignore', env: launchEnv })
-      : spawn(exePath, [], { cwd: targetDir, detached: true, stdio: 'ignore', env: launchEnv });
+      : spawn(exePath, [], { cwd: targetDir, stdio: 'ignore', env: launchEnv });
 
     log('正在重启新版本');
     let retries = 0;
