@@ -328,10 +328,10 @@
     const targetIndex = d.targetIndex;
     if (d.line && d.line.parentNode) d.line.remove();
     const from = state.todos.findIndex((t) => t.id === d.id);
-    if (from < 0 || targetIndex < 0) return;
-    const [moved] = state.todos.splice(from, 1);
-    const to = Math.max(0, Math.min(state.todos.length, targetIndex));
+    if (from < 0 || targetIndex < 0) { renderTodos(); return; }
+    const to = Math.max(0, Math.min(state.todos.length - 1, targetIndex));
     if (to === from) { renderTodos(); return; }
+    const [moved] = state.todos.splice(from, 1);
     state.todos.splice(to, 0, moved);
     persist();
     renderTodos();

@@ -77,6 +77,9 @@ function saveStateNow() {
   try {
     const file = getDataFile();
     fs.mkdirSync(path.dirname(file), { recursive: true });
+    try {
+      if (fs.existsSync(file)) fs.copyFileSync(file, `${file}.bak`);
+    } catch (_) {}
     fs.writeFileSync(file, JSON.stringify(state, null, 2), 'utf8');
   } catch (err) {
     console.error('Failed to save data:', err);
