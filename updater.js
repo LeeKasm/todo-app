@@ -5,6 +5,7 @@
 // Electron 对 fs 打了 asar 只读补丁，写入 app.asar 会报 Invalid package；优先使用未打补丁的 original-fs
 let fs;
 try { fs = require('original-fs'); } catch (_) { fs = require('fs'); }
+const crypto = require('crypto');
 const path = require('path');
 const https = require('https');
 const zlib = require('zlib');
@@ -326,6 +327,26 @@ async function extractArchive(archive, dest, platform) {
   }
 }
 
+// 计算文件哈希，用于跳过内容未变化的运行时文件，减少安全软件拦截与被占用风险
+function fileHash(file) {
+  try {
+    return crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex');
+  } catch (_) {
+    return null;
+  }
+}
+
+// 递归列出目录下所有文件的相对路径
+function listFiles(dir, base = dir) {
+  const out = [];
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) out.push(...listFiles(full, base));
+    else out.push(path.relative(base, full));
+  }
+  return out;
+}
+
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 // 在独立进程里等待旧程序退出后替换文件并重启
@@ -368,22 +389,39 @@ async function applyUpdate(config) {
       fs.rmSync(oldBundle, { recursive: true, force: true });
       log('已完成 macOS 应用包替换');
     } else {
-      // 文件可能短暂被占用，逐个复制并重试
-      for (const name of fs.readdirSync(staging)) {
-        const src = path.join(staging, name);
-        const dst = path.join(targetDir, name);
+      // 只覆盖内容不同的文件；Electron 运行时 dll 等未变化时直接跳过，避免触发安全软件
+      const coreRel = path.join('resources', 'app.asar');
+      const files = listFiles(staging).sort((a, b) => {
+        const rank = (p) => p === coreRel ? 0 : (p.toLowerCase().endsWith('.exe') ? 2 : 1);
+        return rank(a) - rank(b);
+      });
+      let coreOk = false;
+      const failed = [];
+      for (const rel of files) {
+        const src = path.join(staging, rel);
+        const dst = path.join(targetDir, rel);
+        if (fs.existsSync(dst) && fileHash(src) === fileHash(dst)) continue;
         let done = false;
-        for (let i = 0; i < 20 && !done; i++) {
+        for (let i = 0; i < 6 && !done; i++) {
           try {
+            fs.mkdirSync(path.dirname(dst), { recursive: true });
             fs.rmSync(dst, { recursive: true, force: true });
             fs.cpSync(src, dst, { recursive: true, force: true });
             done = true;
-          } catch (_) {
-            await sleep(500);
+          } catch (err) {
+            if (i === 5) log(`替换 ${rel} 失败：${err.message}`);
+            await sleep(400);
           }
         }
-        if (!done) throw new Error(`替换文件失败：${name}`);
+        if (done) {
+          log(`已更新 ${rel}`);
+          if (rel === coreRel) coreOk = true;
+        } else {
+          failed.push(rel);
+        }
       }
+      if (!coreOk && files.includes(coreRel)) throw new Error('核心程序 app.asar 替换失败');
+      if (failed.length) log('以下可选文件未能替换（不影响运行）：' + failed.join(', '));
       log('已完成文件替换');
     }
 
