@@ -19,6 +19,7 @@ let win = null;
 let tray = null;
 let isQuitting = false;
 let updating = false;
+let pendingUpdateNotice = null;
 let saveTimer = null;
 let purgeTimer = null;
 let fadeTimer = null;
@@ -395,6 +396,13 @@ function createWindow() {
     },
   });
 
+  // 页面就绪后再发送上次升级的拦截提示，避免 IPC 消息过早丢失
+  win.webContents.once('did-finish-load', () => {
+    if (pendingUpdateNotice) {
+      sendToRenderer('update:toast', pendingUpdateNotice);
+      pendingUpdateNotice = null;
+    }
+  });
   // 阻止页面标题更新，避免刷新后原生窗口标题再次出现
   win.on('page-title-updated', event => event.preventDefault());
   if (process.platform === 'win32') {
@@ -578,6 +586,15 @@ if (!gotLock) {
     screen.on('display-removed', onDisplayChange);
     screen.on('display-metrics-changed', onDisplayChange);
     purgeExpired(false);
+    // 若上次自动升级被安全软件拦截，先记录提示，等页面加载完成后显示
+    const resultFile = path.join(app.getPath('userData'), 'update-downloads', 'apply-update-result.json');
+    try {
+      const result = JSON.parse(fs.readFileSync(resultFile, 'utf8'));
+      if (result && result.ok === false) {
+        pendingUpdateNotice = `升级被拦截：请在 360 中放行 ${path.dirname(process.execPath)}，再重新点击「立即升级」`;
+      }
+      fs.rmSync(resultFile, { force: true });
+    } catch (_) {}
     createWindow();
     createTray();
     registerBossKey(state.settings.bossKey);
@@ -585,18 +602,6 @@ if (!gotLock) {
     // 窗口隐藏时仍保持每 10 分钟的 7 天过期清理
     purgeTimer = setInterval(() => purgeExpired(true), 10 * 60 * 1000);
     setStartupItem(state.settings.openAtLogin);
-    // 若上次自动升级被安全软件拦截，启动后明确提示用户放行
-    setTimeout(() => {
-      const resultFile = path.join(app.getPath('userData'), 'update-downloads', 'apply-update-result.json');
-      try {
-        const result = JSON.parse(fs.readFileSync(resultFile, 'utf8'));
-        if (result && result.ok === false) {
-          sendToRenderer('update:toast',
-            `升级被拦截：请在 360 中放行 ${path.dirname(process.execPath)}，再重新点击「立即升级」`);
-        }
-        fs.rmSync(resultFile, { force: true });
-      } catch (_) {}
-    }, 1800);
     // 开启自动更新时，启动后检查一次 Git 仓库的最新 Release
     if (state.settings.autoUpdate !== false) {
       setTimeout(() => checkForUpdates(false), 1500);
