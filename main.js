@@ -240,6 +240,21 @@ function setStartupItem(enabled) {
   app.setLoginItemSettings({ openAtLogin: !!enabled });
 }
 
+// 查找可用于升级辅助进程的 node.exe，避免以 Electron 进程写安装目录被安全软件拦截
+function findNodeExe() {
+  if (process.platform !== 'win32') return null;
+  const dirs = [
+    path.join(process.env.ProgramFiles || 'C:\\Program Files', 'nodejs'),
+    path.join(process.env['ProgramFiles(x86)'] || 'C:\\Program Files (x86)', 'nodejs'),
+    ...String(process.env.PATH || '').split(path.delimiter).map((p) => p.replace(/^"|"$/g, '')),
+  ];
+  for (const dir of dirs) {
+    const candidate = path.join(dir, 'node.exe');
+    try { if (fs.statSync(candidate).isFile()) return candidate; } catch (_) {}
+  }
+  return null;
+}
+
 function sendToRenderer(channel, payload) {
   if (win && !win.isDestroyed()) win.webContents.send(channel, payload);
 }
@@ -327,12 +342,18 @@ async function startUpdate() {
       cleanup: [archive, configPath, helperPath, staging],
     };
     fs.writeFileSync(configPath, JSON.stringify(config), 'utf8');
-    const child = spawn(process.execPath, [helperPath, '--apply-update', configPath], {
-      env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' },
-      cwd: targetDir,
-      detached: true,
-      stdio: 'ignore',
-    });
+    const nodeExe = findNodeExe();
+    const cleanEnv = { ...process.env };
+    delete cleanEnv.ELECTRON_RUN_AS_NODE;
+    delete cleanEnv.NODE_OPTIONS;
+    const child = nodeExe
+      ? spawn(nodeExe, [helperPath, '--apply-update', configPath], { env: cleanEnv, cwd: targetDir, detached: true, stdio: 'ignore' })
+      : spawn(process.execPath, [helperPath, '--apply-update', configPath], {
+        env: { ...cleanEnv, ELECTRON_RUN_AS_NODE: '1' },
+        cwd: targetDir,
+        detached: true,
+        stdio: 'ignore',
+      });
     child.unref();
     isQuitting = true;
     app.quit();

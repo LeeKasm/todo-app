@@ -402,14 +402,25 @@ async function applyUpdate(config) {
         const dst = path.join(targetDir, rel);
         if (fs.existsSync(dst) && fileHash(src) === fileHash(dst)) continue;
         let done = false;
-        for (let i = 0; i < 6 && !done; i++) {
+        for (let i = 0; i < 3 && !done; i++) {
+          const backup = `${dst}.todo-backup`;
           try {
             fs.mkdirSync(path.dirname(dst), { recursive: true });
-            fs.rmSync(dst, { recursive: true, force: true });
-            fs.cpSync(src, dst, { recursive: true, force: true });
+            // 先备份旧文件再覆盖，失败时立即回滚，避免安全软件拦截导致安装目录缺文件
+            if (fs.existsSync(dst)) {
+              fs.rmSync(backup, { recursive: true, force: true });
+              fs.renameSync(dst, backup);
+            }
+            try {
+              fs.cpSync(src, dst, { recursive: true, force: true });
+            } catch (err) {
+              if (fs.existsSync(backup)) fs.renameSync(backup, dst);
+              throw err;
+            }
+            fs.rmSync(backup, { recursive: true, force: true });
             done = true;
           } catch (err) {
-            if (i === 5) log(`替换 ${rel} 失败：${err.message}`);
+            if (i === 2) log(`替换 ${rel} 失败：${err.message}`);
             await sleep(400);
           }
         }
