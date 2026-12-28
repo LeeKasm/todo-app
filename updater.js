@@ -330,13 +330,19 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 // 在独立进程里等待旧程序退出后替换文件并重启
 async function applyUpdate(config) {
-  const { waitPid, staging, targetDir, exePath, platform, appName, cleanup, logPath } = config;
+  const { waitPid, archive, staging, targetDir, exePath, platform, appName, cleanup, logPath } = config;
   const log = (msg) => {
     try {
       if (logPath) fs.appendFileSync(logPath, `[${new Date().toISOString()}] ${msg}\n`);
     } catch (_) {}
   };
   try {
+    // 解压放在独立辅助进程执行，避免安全软件拦截主程序写入 dll/exe 等文件
+    if (archive) {
+      log('开始解压更新包');
+      await extractArchive(archive, staging, platform);
+      log('解压完成');
+    }
     log(`开始替换，等待旧进程 ${waitPid} 退出`);
     let alive = true;
     for (let i = 0; i < 160; i++) {

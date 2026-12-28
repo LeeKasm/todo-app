@@ -299,17 +299,14 @@ async function startUpdate() {
       sendToRenderer('update:progress', { phase: '正在下载更新包', percent });
     }, { useSystemProxy: state.settings.useSystemProxy !== false });
 
-    sendToRenderer('update:progress', { phase: '正在解压更新包', percent: 100 });
-    const staging = path.join(downloadDir, `staging-${Date.now()}`);
-    await updater.extractArchive(archive, staging, process.platform);
-
     if (!app.isPackaged) {
       fs.rmSync(archive, { force: true });
-      fs.rmSync(staging, { recursive: true, force: true });
       throw new Error('开发模式不支持自动替换，请使用正式版升级');
     }
 
-    sendToRenderer('update:progress', { phase: '正在替换并重启', percent: 100 });
+    // 解压与替换统一交给独立辅助进程，避免安全软件拦截主程序写入 dll/exe
+    const staging = path.join(downloadDir, `staging-${Date.now()}`);
+    sendToRenderer('update:progress', { phase: '正在解压并替换', percent: 100 });
     const helperPath = path.join(downloadDir, 'apply-update.js');
     const configPath = path.join(downloadDir, 'apply-update.json');
     const logPath = path.join(downloadDir, 'apply-update.log');
@@ -320,6 +317,7 @@ async function startUpdate() {
       : path.dirname(process.execPath);
     const config = {
       waitPid: process.pid,
+      archive,
       staging,
       targetDir,
       exePath: process.execPath,
