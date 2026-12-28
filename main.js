@@ -635,6 +635,8 @@ app.on('window-all-closed', () => {
 });
 
 // --- IPC 通信 ---
+ipcMain.handle('app:get-version', () => app.getVersion());
+
 ipcMain.handle('data:load', () => {
   purgeExpired(false);
   return state;

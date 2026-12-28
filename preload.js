@@ -1,6 +1,7 @@
 const { contextBridge, ipcRenderer } = require('electron');
 
 contextBridge.exposeInMainWorld('todoAPI', {
+  getVersion: () => ipcRenderer.invoke('app:get-version'),
   loadData: () => ipcRenderer.invoke('data:load'),
   saveData: (data) => ipcRenderer.invoke('data:save', data),
   purgeRecycle: () => ipcRenderer.invoke('recycle:purge'),

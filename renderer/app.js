@@ -671,7 +671,19 @@
   api.onToast((msg) => showToast(msg));
 
   // ---------- 初始化 ----------
+  async function renderVersion() {
+    try {
+      const version = await api.getVersion();
+      if (!version) return;
+      const label = `v${version}`;
+      $('appVersion').textContent = label;
+      $('appVersion').title = `当前版本 ${version}`;
+      $('settingsVersion').textContent = label;
+    } catch (_) {}
+  }
+
   async function init() {
+    renderVersion();
     try {
       state = await api.loadData();
     } catch (_) {}

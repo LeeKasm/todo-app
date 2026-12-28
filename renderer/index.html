@@ -63,6 +63,7 @@
               <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.6a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
             </svg>
           </button>
+          <span class="footer-version" id="appVersion" title="当前版本"></span>
           <div class="brand" title="待办任务 · 我的桌面待办">
             <img src="../assets/icon.png" alt="待办任务 LOGO" draggable="false" />
             <span>待办任务</span>
@@ -88,6 +89,10 @@
         <button class="text-btn boss-key-reset" id="bossKeyResetBtn" type="button">默认</button>
       </div>
       <div class="setting-divider"></div>
+      <div class="setting-row version-row">
+        <label>当前版本</label>
+        <span class="version-value" id="settingsVersion"></span>
+      </div>
       <label class="check-setting"><input type="checkbox" id="autoUpdateCheck" checked /><span>启动时检查更新</span></label>
       <label class="check-setting"><input type="checkbox" id="useSystemProxyCheck" checked /><span>更新走系统代理</span></label>
       <div class="setting-row repo-row">
