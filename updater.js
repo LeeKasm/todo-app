@@ -425,7 +425,11 @@ async function applyUpdate(config) {
       });
       let coreOk = false;
       const failed = [];
+      // Windows 上不改写 exe/dll：应用版本与逻辑都在 app.asar 中，
+      // 而改写 200MB 主程序会触发 360 的文件防护，导致紧随其后的自动重启被拒绝（code=5）
+      const skipPe = platform === 'win32' && files.includes(coreRel);
       for (const rel of files) {
+        if (skipPe && /\.(exe|dll)$/i.test(rel)) continue;
         const src = path.join(staging, rel);
         const dst = path.join(targetDir, rel);
         if (fs.existsSync(dst) && fileHash(src) === fileHash(dst)) continue;
@@ -460,28 +464,51 @@ async function applyUpdate(config) {
     const launchEnv = { ...process.env };
     delete launchEnv.ELECTRON_RUN_AS_NODE;
     delete launchEnv.NODE_OPTIONS;
-    const launch = () => platform === 'darwin'
-      ? spawn('open', ['-a', path.resolve(exePath, '../../..')], { detached: true, stdio: 'ignore', env: launchEnv })
-      : spawn(exePath, [], { cwd: targetDir, stdio: 'ignore', env: launchEnv });
+    const launch = (attempt) => {
+      if (platform === 'darwin') {
+        return spawn('open', ['-a', path.resolve(exePath, '../../..')], { detached: true, stdio: 'ignore', env: launchEnv });
+      }
+      // 直接启动优先；若被安全软件临时拒绝，后几轮改用系统 start 作为备用通道
+      if (attempt >= 6 && attempt < 9) {
+        return spawn('cmd.exe', ['/c', 'start', '', `"${exePath}"`], {
+          cwd: targetDir, stdio: 'ignore', env: launchEnv, windowsHide: true,
+        });
+      }
+      return spawn(exePath, [], { cwd: targetDir, stdio: 'ignore', env: launchEnv });
+    };
 
     log('正在重启新版本');
     let retries = 0;
+    let started = false;
     const start = () => {
-      const child = launch();
-      child.on('error', (err) => {
-        log(`启动新版本失败：${err.message}`);
-        if (retries++ < 3) setTimeout(start, 1500);
-      });
+      if (started || retries >= 12) return;
+      const attempt = retries++;
+      const child = launch(attempt);
+      let settled = false;
+      const timer = setTimeout(() => {
+        if (settled) return;
+        settled = true;
+        started = true;
+        log('新版本已启动');
+      }, 3000);
+      const onFailure = (msg) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        log(msg);
+        if (!started && retries < 12) setTimeout(start, 2000);
+      };
+      child.on('error', (err) => onFailure(`启动新版本失败：${err.message}`));
       child.on('exit', (code) => {
-        log(`新版本进程退出（code=${code}）`);
-        if (code !== 0 && retries++ < 3) setTimeout(start, 1500);
+        if (code === 0) { settled = true; clearTimeout(timer); started = true; return; }
+        onFailure(`新版本进程退出（code=${code}）`);
       });
       child.unref();
     };
     start();
     log('重启命令已发出');
-    // 辅助进程短暂驻留，避免新进程因父进程立即退出被安全软件连带结束
-    await sleep(3000);
+    // 辅助进程驻留，覆盖安全软件短暂拦截后的重试窗口
+    await sleep(26000);
   } catch (err) {
     log(`替换失败：${err.message || err}`);
     throw err;
