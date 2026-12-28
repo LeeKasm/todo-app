@@ -2,7 +2,9 @@
  * 基于 Git 仓库（GitHub Releases）的自动更新模块
  * 负责检查版本、下载对应平台安装包、解压并替换重启
  */
-const fs = require('fs');
+// Electron 对 fs 打了 asar 只读补丁，写入 app.asar 会报 Invalid package；优先使用未打补丁的 original-fs
+let fs;
+try { fs = require('original-fs'); } catch (_) { fs = require('fs'); }
 const path = require('path');
 const https = require('https');
 const zlib = require('zlib');
