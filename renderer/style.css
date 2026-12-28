@@ -579,7 +579,10 @@ body.hide-titlebar .footer-settings-btn { display: inline-flex; }
   border: 1px solid rgba(255, 255, 255, 0.12);
   color: #eef2f7;
   font-size: 11.5px;
-  white-space: nowrap;
+  max-width: calc(100% - 24px);
+  white-space: normal;
+  text-align: center;
+  line-height: 1.5;
   opacity: 0;
   pointer-events: none;
   transition: opacity 0.18s, transform 0.18s;

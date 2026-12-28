@@ -325,7 +325,9 @@ async function startUpdate() {
     const helperPath = path.join(downloadDir, 'apply-update.js');
     const configPath = path.join(downloadDir, 'apply-update.json');
     const logPath = path.join(downloadDir, 'apply-update.log');
+    const resultPath = path.join(downloadDir, 'apply-update-result.json');
     fs.writeFileSync(logPath, '');
+    try { fs.rmSync(resultPath, { force: true }); } catch (_) {}
     fs.copyFileSync(path.join(__dirname, 'updater.js'), helperPath);
     const targetDir = process.platform === 'darwin'
       ? path.dirname(path.resolve(process.execPath, '../../..'))
@@ -339,6 +341,7 @@ async function startUpdate() {
       platform: process.platform,
       appName: '待办任务',
       logPath,
+      resultPath,
       cleanup: [archive, configPath, helperPath, staging],
     };
     fs.writeFileSync(configPath, JSON.stringify(config), 'utf8');
@@ -582,6 +585,18 @@ if (!gotLock) {
     // 窗口隐藏时仍保持每 10 分钟的 7 天过期清理
     purgeTimer = setInterval(() => purgeExpired(true), 10 * 60 * 1000);
     setStartupItem(state.settings.openAtLogin);
+    // 若上次自动升级被安全软件拦截，启动后明确提示用户放行
+    setTimeout(() => {
+      const resultFile = path.join(app.getPath('userData'), 'update-downloads', 'apply-update-result.json');
+      try {
+        const result = JSON.parse(fs.readFileSync(resultFile, 'utf8'));
+        if (result && result.ok === false) {
+          sendToRenderer('update:toast',
+            `升级被拦截：请在 360 中放行 ${path.dirname(process.execPath)}，再重新点击「立即升级」`);
+        }
+        fs.rmSync(resultFile, { force: true });
+      } catch (_) {}
+    }, 1800);
     // 开启自动更新时，启动后检查一次 Git 仓库的最新 Release
     if (state.settings.autoUpdate !== false) {
       setTimeout(() => checkForUpdates(false), 1500);

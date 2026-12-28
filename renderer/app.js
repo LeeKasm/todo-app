@@ -49,7 +49,8 @@
     }
     el.classList.add('show');
     if (toastTimer) clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => el.classList.remove('show'), options.undo ? 4200 : 2000);
+    const duration = options.duration || (options.undo ? 4200 : (message.length > 40 ? 8000 : 2000));
+    toastTimer = setTimeout(() => el.classList.remove('show'), duration);
   }
 
   // ---------- 渲染 ----------

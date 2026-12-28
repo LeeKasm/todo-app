@@ -379,12 +379,19 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 // 在独立进程里等待旧程序退出后替换文件并重启
 async function applyUpdate(config) {
-  const { waitPid, archive, staging, targetDir, exePath, platform, appName, cleanup, logPath } = config;
+  const { waitPid, archive, staging, targetDir, exePath, platform, appName, cleanup, logPath, resultPath } = config;
   const log = (msg) => {
     try {
       if (logPath) fs.appendFileSync(logPath, `[${new Date().toISOString()}] ${msg}\n`);
     } catch (_) {}
   };
+  const writeResult = (payload) => {
+    try {
+      if (resultPath) fs.writeFileSync(resultPath, JSON.stringify({ ...payload, time: new Date().toISOString() }), 'utf8');
+    } catch (_) {}
+  };
+  const failed = [];
+  let blockedReason = '';
   try {
     // 解压放在独立辅助进程执行，避免安全软件拦截主程序写入 dll/exe 等文件
     if (archive) {
@@ -424,22 +431,19 @@ async function applyUpdate(config) {
         return rank(a) - rank(b);
       });
       let coreOk = false;
-      const failed = [];
-      // Windows 上不改写 exe/dll：应用版本与逻辑都在 app.asar 中，
-      // 而改写 200MB 主程序会触发 360 的文件防护，导致紧随其后的自动重启被拒绝（code=5）
-      const skipPe = platform === 'win32' && files.includes(coreRel);
       for (const rel of files) {
-        if (skipPe && /\.(exe|dll)$/i.test(rel)) continue;
         const src = path.join(staging, rel);
         const dst = path.join(targetDir, rel);
         if (fs.existsSync(dst) && fileHash(src) === fileHash(dst)) continue;
         let done = false;
+        let lastErr = null;
         for (let i = 0; i < 3 && !done; i++) {
           try {
             fs.mkdirSync(path.dirname(dst), { recursive: true });
             replaceFile(src, dst);
             done = true;
           } catch (err) {
+            lastErr = err;
             if (i === 2) log(`替换 ${rel} 失败：${err.message}`);
             await sleep(400);
           }
@@ -449,10 +453,11 @@ async function applyUpdate(config) {
           if (rel === coreRel) coreOk = true;
         } else {
           failed.push(rel);
+          blockedReason = `文件写入被拦截：${rel}（${lastErr && lastErr.code || '未知错误'}）`;
         }
       }
       if (!coreOk && files.includes(coreRel)) throw new Error('核心程序 app.asar 替换失败');
-      if (failed.length) log('以下可选文件未能替换（不影响运行）：' + failed.join(', '));
+      if (failed.length) log('以下文件未能替换：' + failed.join(', '));
       log('已完成文件替换');
     }
 
@@ -480,8 +485,9 @@ async function applyUpdate(config) {
     log('正在重启新版本');
     let retries = 0;
     let started = false;
+    let lastLaunchFailure = '';
     const start = () => {
-      if (started || retries >= 12) return;
+      if (started || retries >= 6) return;
       const attempt = retries++;
       const child = launch(attempt);
       let settled = false;
@@ -495,8 +501,9 @@ async function applyUpdate(config) {
         if (settled) return;
         settled = true;
         clearTimeout(timer);
+        lastLaunchFailure = msg;
         log(msg);
-        if (!started && retries < 12) setTimeout(start, 2000);
+        if (!started && retries < 6) setTimeout(start, 2000);
       };
       child.on('error', (err) => onFailure(`启动新版本失败：${err.message}`));
       child.on('exit', (code) => {
@@ -508,9 +515,18 @@ async function applyUpdate(config) {
     start();
     log('重启命令已发出');
     // 辅助进程驻留，覆盖安全软件短暂拦截后的重试窗口
-    await sleep(26000);
+    await sleep(14000);
+    if (started) {
+      try { if (resultPath) fs.rmSync(resultPath, { force: true }); } catch (_) {}
+    } else {
+      const reason = blockedReason || lastLaunchFailure || '新版本未能启动';
+      const blocked = /code=5|拒绝访问|EPERM|EACCES|EBADF|EBUSY|被拦截/i.test(reason);
+      log(`重启未完成：${reason}${blocked ? '（疑似安全软件拦截）' : ''}`);
+      writeResult({ ok: false, blocked, reason, failed });
+    }
   } catch (err) {
     log(`替换失败：${err.message || err}`);
+    writeResult({ ok: false, blocked: true, reason: err.message || String(err), failed });
     throw err;
   }
 }
