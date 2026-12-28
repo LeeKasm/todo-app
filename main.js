@@ -95,6 +95,9 @@ function opacityFromTransparency(value) {
 
 const DEFAULT_W = 372;
 const DEFAULT_H = 620;
+// 显示器热插拔或系统启动期间，暂时禁止把窗口位置写回配置，避免临时位置覆盖用户记忆
+let boundsGuardUntil = 0;
+let boundsRetryTimer = null;
 
 function defaultBounds() {
   const area = screen.getPrimaryDisplay().workArea;
@@ -106,23 +109,100 @@ function defaultBounds() {
   };
 }
 
+// 记录窗口所在显示器的几何信息，供外接屏晚到或分辨率微调后按相对位置恢复
+function withDisplayInfo(b) {
+  const display = screen.getDisplayMatching(b);
+  if (!display) return { ...b };
+  const area = display.workArea;
+  return {
+    ...b,
+    displayId: display.id,
+    displayBounds: { x: area.x, y: area.y, width: area.width, height: area.height },
+    anchor: {
+      right: Math.round(area.x + area.width - (b.x + b.width)),
+      top: Math.round(b.y - area.y),
+    },
+  };
+}
+
+// 判断两块显示器是否可能为同一块（位置与尺寸接近，容忍任务栏/缩放导致的细微变化）
+function isSameDisplayArea(a, b) {
+  return Math.abs(a.x - b.x) <= 120 && Math.abs(a.y - b.y) <= 120 &&
+    Math.abs(a.width - b.width) <= 120 && Math.abs(a.height - b.height) <= 120;
+}
+
+// 按保存的显示器锚点计算窗口位置（仅在外接屏确实上线后使用）
+function boundsFromAnchor(b, displays) {
+  if (!b.displayBounds || !b.anchor) return null;
+  const saved = b.displayBounds;
+  const matched = displays.find((d) =>
+    (b.displayId != null && d.id === b.displayId) || isSameDisplayArea(d.workArea, saved)
+  );
+  if (!matched) return null;
+  const area = matched.workArea;
+  const width = Math.min(b.width, area.width);
+  const height = Math.min(b.height, area.height);
+  const x = Math.max(area.x, Math.min(
+    Math.round(area.x + area.width - b.anchor.right - width),
+    area.x + area.width - width
+  ));
+  const y = Math.max(area.y, Math.min(
+    Math.round(area.y + b.anchor.top),
+    area.y + area.height - height
+  ));
+  return { x, y, width, height };
+}
+
 function getWindowBounds() {
   const displays = screen.getAllDisplays();
   const b = state.bounds;
-  const fits = b &&
-    b.width >= 300 && b.height >= 300 &&
-    displays.some((d) => {
-      const area = d.workArea;
-      return b.x >= area.x && b.y >= area.y &&
-        b.x + b.width <= area.x + area.width &&
-        b.y + b.height <= area.y + area.height;
+  if (!b || b.width < 300 || b.height < 300) return defaultBounds();
+  const exact = displays.some((d) => {
+    const area = d.workArea;
+    return b.x >= area.x && b.y >= area.y &&
+      b.x + b.width <= area.x + area.width &&
+      b.y + b.height <= area.y + area.height;
+  });
+  if (exact) return { x: b.x, y: b.y, width: b.width, height: b.height };
+  return boundsFromAnchor(b, displays) || defaultBounds();
+}
+
+// 显示器就绪后尝试把窗口放回用户记忆中的位置
+function tryRestoreBounds() {
+  if (!win || win.isDestroyed()) return;
+  // 旧格式数据在当前屏幕上可精确恢复时，补全显示器信息，避免下次开机丢失锚点
+  if (state.bounds && !state.bounds.anchor) {
+    const b = state.bounds;
+    const onKnown = screen.getAllDisplays().some((d) => {
+      const a = d.workArea;
+      return b.x >= a.x && b.y >= a.y &&
+        b.x + b.width <= a.x + a.width && b.y + b.height <= a.y + a.height;
     });
-  return fits ? b : defaultBounds();
+    if (onKnown) {
+      state.bounds = withDisplayInfo(b);
+      scheduleSave();
+    }
+  }
+  const target = getWindowBounds();
+  const cur = win.getBounds();
+  if (cur.x !== target.x || cur.y !== target.y ||
+      cur.width !== target.width || cur.height !== target.height) {
+    win.setBounds(target, true);
+  }
+  boundsGuardUntil = Math.max(boundsGuardUntil, Date.now() + 500);
+}
+
+// 延长位置保护期，并在显示器稳定后重新尝试恢复
+function waitForDisplays(ms) {
+  boundsGuardUntil = Math.max(boundsGuardUntil, Date.now() + ms);
+  if (boundsRetryTimer) clearTimeout(boundsRetryTimer);
+  boundsRetryTimer = setTimeout(tryRestoreBounds, ms + 80);
 }
 
 function resetPanelPosition() {
   if (!win) return;
-  const target = defaultBounds();
+  const target = withDisplayInfo(defaultBounds());
+  boundsGuardUntil = Date.now() + 600;
   win.setBounds(target, true);
   state.bounds = target;
   saveStateNow();
@@ -318,7 +398,9 @@ function createWindow() {
 
   const saveBounds = () => {
     if (!win || win.isDestroyed()) return;
-    state.bounds = { ...win.getBounds() };
+    // 启动恢复期或显示器热插拔期间，不把系统临时挪动的位置写回配置
+    if (Date.now() < boundsGuardUntil) return;
+    state.bounds = withDisplayInfo(win.getBounds());
     scheduleSave();
   };
   win.on('move', saveBounds);
@@ -464,6 +546,12 @@ if (!gotLock) {
   app.whenReady().then(() => {
     // 网络请求默认遵循系统代理设置（含 PAC 与绕过列表）
     session.defaultSession.setProxy({ mode: 'system' });
+    // 外接显示器可能晚于系统启动上线，先保护记忆位置并等待显示拓扑稳定
+    waitForDisplays(4000);
+    const onDisplayChange = () => waitForDisplays(2500);
+    screen.on('display-added', onDisplayChange);
+    screen.on('display-removed', onDisplayChange);
+    screen.on('display-metrics-changed', onDisplayChange);
     purgeExpired(false);
     createWindow();
     createTray();
